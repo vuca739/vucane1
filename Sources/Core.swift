@@ -12,6 +12,10 @@ enum Metrics {
     static var rowHeight: CGFloat { 8 + 30 + 6 + carouselW * 1.5 + 40 + 8 }
 }
 
+extension Notification.Name {
+    static let settingsUpdated = Notification.Name("settingsUpdated")
+}
+
 // MARK: - Settings
 enum Settings {
     static let defaultAPI = "https://phim.nguonc.com/api"
@@ -21,8 +25,12 @@ enum Settings {
         get { d.string(forKey: "apiBase") ?? defaultAPI }
         set { d.set(newValue, forKey: "apiBase") }
     }
+    static let defaultM3U = "https://raw.githubusercontent.com/khanh71/All-In-One-IPTV/main/http-iptv.m3u"
     static var m3uURL: String {
-        get { d.string(forKey: "m3uURL") ?? "" }
+        get {
+            let v = (d.string(forKey: "m3uURL") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return v.isEmpty ? defaultM3U : v
+        }
         set { d.set(newValue, forKey: "m3uURL") }
     }
     // iOS 12 khong doc duoc WebP. Nguon hien tra PNG nen mac dinh tat; bat neu anh khong hien
@@ -241,6 +249,48 @@ enum Library {
         guard let p = d[slug], let ep = p["ep"], !ep.isEmpty else { return nil }
         return (Int(p["server"] ?? "0") ?? 0, ep)
     }
+    // MARK: Xuat / nhap du lieu ca nhan (yeu thich, lich su, tien trinh xem)
+    static func exportData() -> Data? {
+        let d = UserDefaults.standard
+        let obj: [String: Any] = [
+            "app": "PhimLegacy",
+            "version": 1,
+            "exportedAt": ISO8601DateFormatter().string(from: Date()),
+            "fav": load("fav"),
+            "hist": load("hist"),
+            "prog": d.dictionary(forKey: "prog") as? [String: [String: String]] ?? [:]
+        ]
+        return try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted])
+    }
+
+    /// replace = true: thay toan bo; false: gop (giu du lieu hien co, them du lieu moi, tien trinh lay ban nhap vao)
+    static func importData(_ data: Data, replace: Bool) -> (fav: Int, hist: Int, prog: Int)? {
+        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              (obj["app"] as? String) == "PhimLegacy" else { return nil }
+        let inFav = obj["fav"] as? [[String: String]] ?? []
+        let inHist = obj["hist"] as? [[String: String]] ?? []
+        let inProg = obj["prog"] as? [String: [String: String]] ?? [:]
+        func merged(_ old: [[String: String]], _ new: [[String: String]]) -> [[String: String]] {
+            var out = old
+            let seen = Set(old.compactMap { $0["slug"] })
+            var seenNew = seen
+            for i in new { if let s = i["slug"], !seenNew.contains(s) { out.append(i); seenNew.insert(s) } }
+            return out
+        }
+        if replace {
+            save(inFav, "fav")
+            save(Array(inHist.prefix(60)), "hist")
+            UserDefaults.standard.set(inProg, forKey: "prog")
+        } else {
+            save(merged(load("fav"), inFav), "fav")
+            save(Array(merged(load("hist"), inHist).prefix(60)), "hist")
+            var p = UserDefaults.standard.dictionary(forKey: "prog") as? [String: [String: String]] ?? [:]
+            for (k, v) in inProg { p[k] = v }
+            UserDefaults.standard.set(p, forKey: "prog")
+        }
+        return (inFav.count, inHist.count, inProg.count)
+    }
+
     static func addHistory(_ f: Film) {
         var list = load("hist").filter { $0["slug"] != f.slug }
         list.insert(dict(f), at: 0)

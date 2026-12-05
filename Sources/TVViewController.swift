@@ -18,12 +18,15 @@ final class TVViewController: UITableViewController {
         tableView.backgroundView = status
         refreshControl = UIRefreshControl()
         refreshControl?.addTarget(self, action: #selector(reload), for: .valueChanged)
+        NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged), name: .settingsUpdated, object: nil)
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         if loadedURL != Settings.m3uURL { reload() }
     }
+
+    @objc private func settingsChanged() { loadedURL = nil }
 
     @objc private func reload() {
         let s = Settings.m3uURL.trimmingCharacters(in: .whitespacesAndNewlines)

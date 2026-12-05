@@ -45,6 +45,7 @@ final class HomeViewController: UITableViewController, UISearchBarDelegate {
         tableView.backgroundView = status
         refreshControl = UIRefreshControl()
         refreshControl?.addTarget(self, action: #selector(load), for: .valueChanged)
+        NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged), name: .settingsUpdated, object: nil)
 
         let sc = UISearchController(searchResultsController: nil)
         sc.obscuresBackgroundDuringPresentation = false
@@ -98,6 +99,8 @@ final class HomeViewController: UITableViewController, UISearchBarDelegate {
     private func openList(title: String, path: @escaping (Int) -> String) {
         navigationController?.pushViewController(ListViewController(title: title, path: path), animated: true)
     }
+
+    @objc private func settingsChanged() { if isViewLoaded { load() } }
 
     @objc private func load() {
         statusText = "Đang tải…"
