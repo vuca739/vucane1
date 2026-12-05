@@ -27,6 +27,7 @@ final class EpisodePlayer: NSObject {
     private var nextBtn: UIButton?
     private var endObs: NSObjectProtocol?
     private var token = 0
+    private var statusObs: NSKeyValueObservation?
     private var onPlay: ((Episode) -> Void)?
 
     private var hasNext: Bool { index + 1 < episodes.count }
@@ -85,7 +86,12 @@ final class EpisodePlayer: NSObject {
         if let r = referer, let ru = URL(string: r), let scheme = ru.scheme, let h = ru.host {
             opts = ["AVURLAssetHTTPHeaderFieldsKey": ["Referer": r, "Origin": "\(scheme)://\(h)"]]
         }
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
+        try? AVAudioSession.sharedInstance().setActive(true)
         let item = AVPlayerItem(asset: AVURLAsset(url: url, options: opts))
+        statusObs = item.observe(\.status, options: [.new]) { [weak self] it, _ in
+            if it.status == .readyToPlay { DispatchQueue.main.async { self?.avc?.player?.play() } }
+        }
         if let o = endObs { NotificationCenter.default.removeObserver(o) }
         endObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             self?.next()
@@ -210,20 +216,40 @@ enum AdBlock {
       var adRe = /(Quảng cáo còn|Quang cao con|Advertisement|Ad\\s*[:\\d])/i;
       var skipRe = /^\\s*(bỏ qua|bo qua|skip|skip ad|skip ads|bỏ qua quảng cáo)\\s*$/i;
       function visible(el){ var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
-      // Tu dong phat phim (toi da 20 giay dau sau khi mo trang), khong ep phat lai neu nguoi dung tam dung
-      var apT0 = Date.now(), apDone = false, apClick = 0;
-      var playSel = '.jw-icon-display,.vjs-big-play-button,.plyr__control--overlaid,.play-btn,.btn-play,.fp-play,.jw-display-icon-container,[aria-label="Play"],[aria-label="Phát"],[title="Play"]';
+      // Tu dong phat phim (60 giay dau sau khi mo trang), khong ep phat lai neu nguoi dung tam dung
+      var apT0 = Date.now(), apDone = false, apClick = 0, apCenter = 0;
+      var playSel = '.jw-icon-display,.jw-display-icon-container,.vjs-big-play-button,.plyr__control--overlaid,.play-btn,.btn-play,.fp-play,.jwplayer .jw-icon-playback,.art-state,.dplayer-mobile-play,.dplayer-play-icon,.mejs__overlay-button,.vjs-play-control,[aria-label="Play"],[aria-label="Phát"],[title="Play"],[title="Phát"]';
+      function apActive(){ return !apDone && Date.now() - apT0 < 60000; }
+      function tryPlay(v){ try { var pr = v.play(); if (pr && pr.catch) pr.catch(function(){}); } catch(e){} }
+      ['loadedmetadata','loadeddata','canplay'].forEach(function(ev){
+        document.addEventListener(ev, function(e){
+          if (apActive() && e.target && e.target.tagName === 'VIDEO') tryPlay(e.target);
+        }, true);
+      });
+      document.addEventListener('playing', function(e){
+        if (e.target && e.target.tagName === 'VIDEO' && !adRe.test(document.body ? document.body.innerText : '')) apDone = true;
+      }, true);
+      function fire(el){
+        ['touchstart','touchend','mousedown','mouseup','click'].forEach(function(t){
+          try { el.dispatchEvent(new MouseEvent(t, {bubbles:true, cancelable:true, view:window})); } catch(e){}
+        });
+      }
       function autoplay(inAd){
-        if (apDone || inAd || Date.now() - apT0 > 20000) return;
+        if (!apActive() || inAd) return;
         var vs = document.querySelectorAll('video'), playing = false;
         for (var k = 0; k < vs.length; k++) { if (!vs[k].paused && vs[k].currentTime > 0) playing = true; }
         if (playing) { apDone = true; return; }
-        for (var k2 = 0; k2 < vs.length; k2++) {
-          try { var pr = vs[k2].play(); if (pr && pr.catch) pr.catch(function(){}); } catch(e){}
-        }
-        if (vs.length && Date.now() - apClick > 2000) {
+        for (var k2 = 0; k2 < vs.length; k2++) tryPlay(vs[k2]);
+        var now = Date.now();
+        if (now - apClick > 1500) {
           var bs = document.querySelectorAll(playSel);
-          for (var m = 0; m < bs.length; m++) { if (visible(bs[m])) { try { bs[m].click(); } catch(e){} apClick = Date.now(); break; } }
+          for (var m = 0; m < bs.length; m++) { if (visible(bs[m])) { fire(bs[m]); apClick = now; return; } }
+        }
+        // Khong tim thay nut: bam vao giua man hinh (nhieu player bam vao khung la phat)
+        if (vs.length && now - apCenter > 3000 && now - apT0 > 1500) {
+          apCenter = now;
+          var el = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
+          if (el) fire(el);
         }
       }
       function tick(){
