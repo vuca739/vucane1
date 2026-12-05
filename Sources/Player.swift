@@ -2,12 +2,65 @@ import UIKit
 import AVKit
 import WebKit
 
-func playStream(_ urlString: String, from vc: UIViewController) {
+func playStream(_ urlString: String, from vc: UIViewController, referer: String? = nil) {
     guard let url = URL(string: urlString) else { return }
+    var opts: [String: Any]? = nil
+    if let r = referer, let ru = URL(string: r), let scheme = ru.scheme, let host = ru.host {
+        opts = ["AVURLAssetHTTPHeaderFieldsKey": ["Referer": r, "Origin": "\(scheme)://\(host)"]]
+    }
+    let asset = AVURLAsset(url: url, options: opts)
     let p = AVPlayerViewController()
-    p.player = AVPlayer(url: url)
+    p.player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
     p.modalPresentationStyle = .fullScreen
     vc.present(p, animated: true) { p.player?.play() }
+}
+
+/// Mo link embed: co gang lay thang link .m3u8 trong trang embed de phat bang AVPlayer
+/// (khong qua player web nen khong co quang cao pre-roll). That bai thi moi mo WebView.
+func openEmbed(_ urlString: String, from vc: UIViewController) {
+    guard let url = URL(string: urlString) else { return }
+    if let direct = EmbedResolver.m3u8InQuery(url) {
+        playStream(direct, from: vc, referer: urlString); return
+    }
+    let spin = UIActivityIndicatorView(style: .whiteLarge)
+    spin.color = .gray
+    spin.center = vc.view.center
+    vc.view.addSubview(spin)
+    spin.startAnimating()
+    EmbedResolver.resolve(url) { m3u8 in
+        spin.removeFromSuperview()
+        if let m = m3u8 { playStream(m, from: vc, referer: urlString) }
+        else { openWeb(urlString, from: vc) }
+    }
+}
+
+enum EmbedResolver {
+    /// ?url=https://.../x.m3u8 hoac ?src= ?link= ?file=
+    static func m3u8InQuery(_ url: URL) -> String? {
+        guard let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
+        for i in items {
+            if let v = i.value, v.contains(".m3u8"), v.hasPrefix("http") { return v }
+        }
+        return nil
+    }
+
+    static func resolve(_ url: URL, _ done: @escaping (String?) -> Void) {
+        var req = URLRequest(url: url, timeoutInterval: 12)
+        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 12_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/12.1.2 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+        req.setValue("https://phim.nguonc.com/", forHTTPHeaderField: "Referer")
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            var found: String? = nil
+            if let d = data, let html = String(data: d, encoding: .utf8) ?? String(data: d, encoding: .isoLatin1) {
+                let t = html.replacingOccurrences(of: "\\/", with: "/")
+                    .replacingOccurrences(of: "&amp;", with: "&")
+                if let re = try? NSRegularExpression(pattern: "https?://[^\"'\\s<>\\\\]+?\\.m3u8[^\"'\\s<>\\\\]*", options: []),
+                   let m = re.firstMatch(in: t, options: [], range: NSRange(location: 0, length: (t as NSString).length)) {
+                    found = (t as NSString).substring(with: m.range)
+                }
+            }
+            DispatchQueue.main.async { done(found) }
+        }.resume()
+    }
 }
 
 func openWeb(_ urlString: String, from vc: UIViewController) {
@@ -32,31 +85,77 @@ enum AdBlock {
 
     static let js = """
     (function(){
-      window.open = function(){ return null; };
+      try { window.open = function(){ return null; }; } catch(e){}
       document.addEventListener('click', function(e){
         var a = e.target && e.target.closest ? e.target.closest('a[target=_blank]') : null;
         if (a) { e.preventDefault(); }
       }, true);
+
+      // Tu dong bo qua quang cao video (pre-roll) cua player embed
+      var adRe = /(Quảng cáo còn|Quang cao con|Advertisement|Ad\\s*[:\\d])/i;
+      var skipRe = /^\\s*(bỏ qua|bo qua|skip|skip ad|skip ads|bỏ qua quảng cáo)\\s*$/i;
+      function visible(el){ var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
+      function tick(){
+        var body = document.body; if (!body) return;
+        var txt = body.innerText || '';
+        var inAd = adRe.test(txt);
+        var els = body.querySelectorAll('button,a,div,span');
+        for (var i = 0; i < els.length; i++) {
+          var el = els[i];
+          if (el.children.length > 2) continue;
+          var t = (el.innerText || el.textContent || '');
+          if (t.length < 40 && (skipRe.test(t) || /Bỏ qua/i.test(t) && !/sau\\s*\\d/i.test(t)) && visible(el)) { try { el.click(); } catch(e){} }
+        }
+        if (inAd) {
+          var vs = document.querySelectorAll('video');
+          for (var j = 0; j < vs.length; j++) {
+            var v = vs[j];
+            try {
+              v.muted = true; v.playbackRate = 16;
+              if (isFinite(v.duration) && v.duration > 0 && v.duration < 400) v.currentTime = v.duration;
+            } catch(e){}
+          }
+        }
+      }
+      setInterval(tick, 300);
+
+      // Nhat ky host dang tai (de biet domain quang cao ma them vao danh sach chan)
+      try {
+        var seen = {};
+        function report(u){
+          try { var h = new URL(u, location.href).hostname; if (h && !seen[h]) { seen[h] = 1;
+            window.webkit.messageHandlers.hosts.postMessage(h); } } catch(e){}
+        }
+        if (window.PerformanceObserver) {
+          new PerformanceObserver(function(l){ l.getEntries().forEach(function(e){ report(e.name); }); })
+            .observe({entryTypes: ['resource']});
+        }
+        var of = window.fetch; if (of) window.fetch = function(a){ try{ report(a.url || a); }catch(e){} return of.apply(this, arguments); };
+        var ox = XMLHttpRequest.prototype.open;
+        XMLHttpRequest.prototype.open = function(m, u){ try{ report(u); }catch(e){} return ox.apply(this, arguments); };
+      } catch(e){}
     })();
     """
 
     static func compile(_ done: @escaping (WKContentRuleList?) -> Void) {
         var rules: [[String: Any]] = domains.map { d -> [String: Any] in
             let esc = d.replacingOccurrences(of: ".", with: "\\.")
-            return ["trigger": ["url-filter": "^[a-z]+://([^/]*\\.)?" + esc],
+            return ["trigger": ["url-filter": esc],
                     "action": ["type": "block"]]
         }
         rules.append(["trigger": ["url-filter": ".*", "resource-type": ["popup"]],
                       "action": ["type": "block"]])
         guard let data = try? JSONSerialization.data(withJSONObject: rules),
               let json = String(data: data, encoding: .utf8) else { done(nil); return }
-        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "ads", encodedContentRuleList: json) { list, _ in
+        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "ads", encodedContentRuleList: json) { list, err in
+            if let err = err { print("AdBlock compile error: \(err)") }
             DispatchQueue.main.async { done(list) }
         }
     }
 }
 
-final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    private var hosts: [String] = []
     private let url: URL
     private var web: WKWebView!
 
@@ -70,6 +169,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         super.viewDidLoad()
         view.backgroundColor = .black
         let ucc = WKUserContentController()
+        ucc.add(self, name: "hosts")
         ucc.addUserScript(WKUserScript(source: AdBlock.js, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
@@ -82,7 +182,9 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         web.uiDelegate = self
         view.addSubview(web)
         navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(close))
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Mở bằng Safari", style: .plain, target: self, action: #selector(openSafari))
+        navigationItem.rightBarButtonItems = [
+            UIBarButtonItem(title: "Mở bằng Safari", style: .plain, target: self, action: #selector(openSafari)),
+            UIBarButtonItem(title: "Hosts", style: .plain, target: self, action: #selector(showHosts))]
 
         let html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>"
             + "<body style='margin:0;background:#000'><iframe src=\"\(url.absoluteString)\" "
@@ -95,7 +197,20 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         }
     }
 
-    @objc private func close() { dismiss(animated: true) }
+    @objc private func close() {
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "hosts")
+        dismiss(animated: true)
+    }
+    @objc private func showHosts() {
+        let text = hosts.joined(separator: "\n")
+        UIPasteboard.general.string = text
+        let ac = UIAlertController(title: "Các host đã tải (đã copy)", message: text.isEmpty ? "(chưa có)" : text, preferredStyle: .alert)
+        ac.addAction(UIAlertAction(title: "OK", style: .default))
+        present(ac, animated: true)
+    }
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+        if let h = m.body as? String, !hosts.contains(h) { hosts.append(h) }
+    }
     @objc private func openSafari() { UIApplication.shared.open(url) }
 
     // Khong cho mo cua so/tab quang cao moi

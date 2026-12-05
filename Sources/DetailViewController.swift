@@ -98,7 +98,7 @@ final class DetailViewController: UITableViewController {
         if let m = ep.m3u8 {
             playStream(m, from: self)
         } else if let e = ep.embed {
-            openWeb(e, from: self)
+            openEmbed(e, from: self)
         } else {
             let ac = UIAlertController(title: "Không có link phát", message: nil, preferredStyle: .alert)
             ac.addAction(UIAlertAction(title: "OK", style: .default))
