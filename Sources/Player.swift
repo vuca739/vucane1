@@ -135,11 +135,7 @@ final class EpisodePlayer: NSObject {
     private func showWeb(_ urlString: String) {
         guard let host = host else { return }
         let cb: (() -> Void)? = hasNext ? { [weak self] in self?.next() } : nil
-        let open = {
-            openWeb(urlString, from: host, onNext: cb, onStream: { [weak self] u in
-                self?.playAV(u, referer: urlString)
-            })
-        }
+        let open = { openWeb(urlString, from: host, onNext: cb) }
         if host.presentedViewController != nil { host.dismiss(animated: false, completion: open) } else { open() }
     }
 
@@ -180,11 +176,10 @@ enum EmbedResolver {
     }
 }
 
-func openWeb(_ urlString: String, from vc: UIViewController, onNext: (() -> Void)? = nil, onStream: ((String) -> Void)? = nil) {
+func openWeb(_ urlString: String, from vc: UIViewController, onNext: (() -> Void)? = nil) {
     guard let url = URL(string: urlString) else { return }
     let w = WebViewController(url: url)
     w.onNext = onNext
-    w.onStream = onStream
     let n = UINavigationController(rootViewController: w)
     n.modalPresentationStyle = .fullScreen
     vc.present(n, animated: true)
@@ -232,22 +227,17 @@ enum AdBlock {
         }
       }
 
-      // JW Player (trang embed streamc dung JW): dieu khien thang bang API, khong can bam nut do
-      var jwSent = false, jwT = 0;
+      // JW Player: dieu khien bang API cua no (phat, bo qua quang cao, bao het tap)
+      var jwT = 0, jwReg = false;
+      function postMsg(name, v){ try { window.webkit.messageHandlers[name].postMessage(v); } catch(e){} }
+      var endSent = false;
+      function sendEnded(){ if (!endSent) { endSent = true; postMsg('ended', 'ended'); } }
       function jwTick(inAd){
         try {
           if (!window.jwplayer) return;
           var jw = window.jwplayer();
           if (!jw || !jw.getState) return;
-          if (!jwSent && jw.getPlaylist) {
-            var pl = jw.getPlaylist(), it = pl && pl[0], f = null;
-            if (it) { f = it.file || (it.sources && it.sources[0] && it.sources[0].file); }
-            if (f && /\\.(m3u8|mp4)(\\?|$)/i.test(f)) {
-              jwSent = true;
-              // Gui link video that ve app de phat bang player iOS (khong quang cao)
-              window.webkit.messageHandlers.stream.postMessage(new URL(f, location.href).href);
-            }
-          }
+          if (!jwReg && jw.on) { jwReg = true; jw.on('complete', function(){ sendEnded(); }); }
           var st = jw.getState();
           if (inAd && jw.skipAd) { try { jw.skipAd(); } catch(e){} }
           if (Date.now() - apT0 < 30000 && (st === 'idle' || st === 'paused') && Date.now() - jwT > 1500) {
@@ -255,12 +245,46 @@ enum AdBlock {
           }
         } catch(e){}
       }
+
+      // Het tap: video dai (>4 phut) ket thuc -> bao app mo tap ke tiep
+      document.addEventListener('ended', function(e){
+        var v = e.target;
+        if (v && v.tagName === 'VIDEO' && isFinite(v.duration) && v.duration > 240) sendEnded();
+      }, true);
+      function endPoll(){
+        var vs = document.querySelectorAll('video');
+        for (var q = 0; q < vs.length; q++) {
+          var v = vs[q];
+          if (isFinite(v.duration) && v.duration > 240 && v.currentTime > 0 && v.duration - v.currentTime < 1.2) sendEnded();
+        }
+      }
+
+      // Chan doan: gui thong tin trang/khung ve app (xem trong nut Hosts)
+      function dbg(tag){
+        try {
+          var info = {f: location.href.slice(0, 90), w: window.innerWidth, h: window.innerHeight,
+                      jw: typeof window.jwplayer, v: document.querySelectorAll('video').length,
+                      fr: document.querySelectorAll('iframe').length};
+          try { var j = window.jwplayer(); info.st = j.getState ? j.getState() : 'noapi'; } catch(e){ info.st = 'err'; }
+          var el = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
+          if (el) { var cn = (el.className && el.className.baseVal !== undefined) ? el.className.baseVal : el.className;
+                    info.el = el.tagName + '#' + el.id + '.' + cn + ' ' + (el.outerHTML || '').slice(0, 140); }
+          var v0 = document.querySelector('video');
+          if (v0) info.vid = {p: v0.paused, t: v0.currentTime, d: v0.duration, rs: v0.readyState,
+                              src: (v0.currentSrc || '').slice(0, 70), err: v0.error ? v0.error.code : 0};
+          postMsg('hosts', '[dbg ' + tag + '] ' + JSON.stringify(info));
+        } catch(e){ postMsg('hosts', '[dbg err] ' + e); }
+      }
+      setTimeout(function(){ dbg('4s'); }, 4000);
+      setTimeout(function(){ dbg('12s'); }, 12000);
+
       function tick(){
         var body = document.body; if (!body) return;
         var txt = body.innerText || '';
         var inAd = adRe.test(txt);
         autoplay(inAd);
         jwTick(inAd);
+        endPoll();
         var els = body.querySelectorAll('button,a,div,span');
         for (var i = 0; i < els.length; i++) {
           var el = els[i];
@@ -328,8 +352,7 @@ enum AdBlock {
 final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private var hosts: [String] = []
     var onNext: (() -> Void)?
-    var onStream: ((String) -> Void)?
-    private var streamHandled = false
+    private var endedHandled = false
     private let url: URL
     private var web: WKWebView!
 
@@ -344,7 +367,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         view.backgroundColor = .black
         let ucc = WKUserContentController()
         ucc.add(self, name: "hosts")
-        ucc.add(self, name: "stream")
+        ucc.add(self, name: "ended")
         ucc.addUserScript(WKUserScript(source: AdBlock.js, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
@@ -383,7 +406,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
     private func removeHandlers() {
         web.configuration.userContentController.removeScriptMessageHandler(forName: "hosts")
-        web.configuration.userContentController.removeScriptMessageHandler(forName: "stream")
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "ended")
     }
     @objc private func nextTapped() {
         removeHandlers()
@@ -399,14 +422,15 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
         guard let s = m.body as? String else { return }
-        if m.name == "stream" {
-            if streamHandled { return }
-            streamHandled = true
-            removeHandlers()
-            onStream?(s)
+        if m.name == "ended" {
+            // Het tap: tu mo tap ke tiep (neu con)
+            if endedHandled || onNext == nil { return }
+            endedHandled = true
+            DispatchQueue.main.async { [weak self] in self?.nextTapped() }
         } else if !hosts.contains(s) {
             hosts.append(s)
         }
+    }
     }
     @objc private func openSafari() { UIApplication.shared.open(url) }
 
