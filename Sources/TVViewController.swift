@@ -2,28 +2,106 @@ import UIKit
 
 struct Channel { let name: String; let url: String; let group: String }
 
-final class TVViewController: UITableViewController {
+final class ChannelCell: UICollectionViewCell {
+    static let id = "ChannelCell"
+    private let label = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        contentView.backgroundColor = .card
+        contentView.layer.cornerRadius = 8
+        label.textColor = .white
+        label.font = .systemFont(ofSize: 15)
+        label.numberOfLines = 2
+        label.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 12),
+            label.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12),
+            label.centerYAnchor.constraint(equalTo: contentView.centerYAnchor)
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isHighlighted: Bool {
+        didSet { contentView.backgroundColor = isHighlighted ? UIColor(white: 0.25, alpha: 1) : .card }
+    }
+    func set(_ text: String) { label.text = text }
+}
+
+final class ChannelHeader: UICollectionReusableView {
+    static let id = "ChannelHeader"
+    let label = UILabel()
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .bg
+        label.textColor = .accent
+        label.font = .systemFont(ofSize: 14, weight: .semibold)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+/// Danh sach kenh TV dang luoi: man hinh rong tu chia 2-3 cot de do trong.
+final class TVViewController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
     private var sections: [(title: String, items: [Channel])] = []
     private let status = UILabel()
     private var loadedURL: String?
     private var countsPending = false
     private var checkingAll = false
+    private var cv: UICollectionView!
+
+    // De AppDelegate van goi TVViewController(style: .plain)
+    convenience init(style: UITableView.Style) { self.init(nibName: nil, bundle: nil) }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        tableView.backgroundColor = .bg
-        tableView.separatorColor = UIColor(white: 1, alpha: 0.1)
+        view.backgroundColor = .bg
+        let layout = UICollectionViewFlowLayout()
+        layout.minimumInteritemSpacing = 8
+        layout.minimumLineSpacing = 8
+        layout.sectionInset = UIEdgeInsets(top: 4, left: 12, bottom: 12, right: 12)
+        layout.sectionHeadersPinToVisibleBounds = true
+        cv = UICollectionView(frame: view.bounds, collectionViewLayout: layout)
+        cv.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        cv.backgroundColor = .clear
+        cv.alwaysBounceVertical = true
+        cv.dataSource = self
+        cv.delegate = self
+        cv.register(ChannelCell.self, forCellWithReuseIdentifier: ChannelCell.id)
+        cv.register(ChannelHeader.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader,
+                    withReuseIdentifier: ChannelHeader.id)
         status.textColor = .lightGray
         status.textAlignment = .center
         status.numberOfLines = 0
         status.font = .systemFont(ofSize: 15)
-        tableView.backgroundView = status
-        refreshControl = UIRefreshControl()
-        refreshControl?.addTarget(self, action: #selector(reload), for: .valueChanged)
+        cv.backgroundView = status
+        let rc = UIRefreshControl()
+        rc.addTarget(self, action: #selector(reload), for: .valueChanged)
+        cv.refreshControl = rc
+        view.addSubview(cv)
         NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged), name: .settingsUpdated, object: nil)
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Kiểm tra tất cả", style: .plain, target: self, action: #selector(checkAll))
         StreamChecker.shared.onResult = { [weak self] url in self?.checked(url) }
     }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if loadedURL != Settings.m3uURL { reload() }
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: { _ in self.cv.collectionViewLayout.invalidateLayout() }, completion: nil)
+    }
+
+    @objc private func settingsChanged() { loadedURL = nil }
 
     // MARK: kiem tra kenh song / chet
     @objc private func checkAll() {
@@ -47,10 +125,12 @@ final class TVViewController: UITableViewController {
         }
     }
 
+    private func text(_ c: Channel) -> String { dot(c.url) + "  " + c.name }
+
     private func checked(_ url: String) {
-        for ip in tableView.indexPathsForVisibleRows ?? [] {
-            let c = sections[ip.section].items[ip.row]
-            if c.url == url { tableView.cellForRow(at: ip)?.textLabel?.text = dot(c.url) + "  " + c.name }
+        for ip in cv.indexPathsForVisibleItems {
+            let c = sections[ip.section].items[ip.item]
+            if c.url == url { (cv.cellForItem(at: ip) as? ChannelCell)?.set(text(c)) }
         }
         scheduleCounts()
     }
@@ -78,21 +158,15 @@ final class TVViewController: UITableViewController {
         }
     }
 
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        if loadedURL != Settings.m3uURL { reload() }
-    }
-
-    @objc private func settingsChanged() { loadedURL = nil }
-
+    // MARK: tai danh sach
     @objc private func reload() {
         let s = Settings.m3uURL.trimmingCharacters(in: .whitespacesAndNewlines)
         loadedURL = Settings.m3uURL
         guard !s.isEmpty, let url = URL(string: s) else {
             sections = []
             status.text = "Chưa có nguồn TV.\nVào Cài đặt và dán link M3U của bạn."
-            tableView.reloadData()
-            refreshControl?.endRefreshing()
+            cv.reloadData()
+            cv.refreshControl?.endRefreshing()
             return
         }
         status.text = "Đang tải…"
@@ -107,10 +181,11 @@ final class TVViewController: UITableViewController {
             }
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                self.refreshControl?.endRefreshing()
+                self.cv.refreshControl?.endRefreshing()
                 self.sections = parsed
                 self.status.text = parsed.isEmpty ? (err?.localizedDescription ?? "Không đọc được kênh nào từ link M3U") : nil
-                self.tableView.reloadData()
+                self.cv.reloadData()
+                self.scheduleCounts()
             }
         }.resume()
     }
@@ -142,26 +217,33 @@ final class TVViewController: UITableViewController {
         return String(rest[..<end])
     }
 
-    override func numberOfSections(in tv: UITableView) -> Int { sections.count }
-    override func tableView(_ tv: UITableView, numberOfRowsInSection s: Int) -> Int { sections[s].items.count }
-    override func tableView(_ tv: UITableView, titleForHeaderInSection s: Int) -> String? { sections[s].title }
-    override func tableView(_ tv: UITableView, willDisplayHeaderView view: UIView, forSection s: Int) {
-        (view as? UITableViewHeaderFooterView)?.textLabel?.textColor = .accent
-    }
-    override func tableView(_ tv: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
-        let c = tv.dequeueReusableCell(withIdentifier: "ch") ?? UITableViewCell(style: .default, reuseIdentifier: "ch")
-        c.backgroundColor = .card
-        c.textLabel?.textColor = .white
-        let ch = sections[ip.section].items[ip.row]
-        c.textLabel?.text = dot(ch.url) + "  " + ch.name
-        c.selectedBackgroundView = { let v = UIView(); v.backgroundColor = UIColor(white: 1, alpha: 0.12); return v }()
+
+    // MARK: collection view
+    func numberOfSections(in cv: UICollectionView) -> Int { sections.count }
+    func collectionView(_ cv: UICollectionView, numberOfItemsInSection s: Int) -> Int { sections[s].items.count }
+    func collectionView(_ cv: UICollectionView, cellForItemAt ip: IndexPath) -> UICollectionViewCell {
+        let c = cv.dequeueReusableCell(withReuseIdentifier: ChannelCell.id, for: ip) as! ChannelCell
+        c.set(text(sections[ip.section].items[ip.item]))
         return c
     }
-    override func tableView(_ tv: UITableView, willDisplay cell: UITableViewCell, forRowAt ip: IndexPath) {
-        StreamChecker.shared.enqueue(sections[ip.section].items[ip.row].url)
+    func collectionView(_ cv: UICollectionView, viewForSupplementaryElementOfKind kind: String, at ip: IndexPath) -> UICollectionReusableView {
+        let h = cv.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: ChannelHeader.id, for: ip) as! ChannelHeader
+        h.label.text = sections[ip.section].title
+        return h
     }
-    override func tableView(_ tv: UITableView, didSelectRowAt ip: IndexPath) {
-        tv.deselectRow(at: ip, animated: true)
-        playStream(sections[ip.section].items[ip.row].url, from: self)
+    func collectionView(_ cv: UICollectionView, layout l: UICollectionViewLayout, referenceSizeForHeaderInSection s: Int) -> CGSize {
+        CGSize(width: cv.bounds.width, height: 32)
+    }
+    func collectionView(_ cv: UICollectionView, layout l: UICollectionViewLayout, sizeForItemAt ip: IndexPath) -> CGSize {
+        let avail = cv.bounds.width - 24
+        let cols = max(1, min(3, Int((avail + 8) / 300)))   // moi cot rong ~300pt, toi da 3 cot
+        let w = floor((avail - 8 * CGFloat(cols - 1)) / CGFloat(cols))
+        return CGSize(width: w, height: 52)
+    }
+    func collectionView(_ cv: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt ip: IndexPath) {
+        StreamChecker.shared.enqueue(sections[ip.section].items[ip.item].url)
+    }
+    func collectionView(_ cv: UICollectionView, didSelectItemAt ip: IndexPath) {
+        playStream(sections[ip.section].items[ip.item].url, from: self)
     }
 }
