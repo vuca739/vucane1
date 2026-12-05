@@ -195,7 +195,9 @@ enum AdBlock {
         "highperformanceformat.com", "effectivegatecpm.com", "profitablecpmrate.com",
         "onclickads.net", "clickadu.com", "hilltopads.net", "adcash.com", "admaven.com",
         "a-ads.com", "adnxs.com", "taboola.com", "outbrain.com", "mgid.com", "revcontent.com",
-        "adskeeper.com", "monetag.com", "tsyndicate.com", "bidgear.com", "acscdn.com"
+        "adskeeper.com", "monetag.com", "tsyndicate.com", "bidgear.com", "acscdn.com",
+        // Video quang cao pre-roll cua trang embed duoc dat tren GitHub raw (xem log Hosts). Xoa dong nay neu phim khong tai duoc.
+        "raw.githubusercontent.com"
     ]
 
     static let js = """
