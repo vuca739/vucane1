@@ -27,7 +27,6 @@ final class EpisodePlayer: NSObject {
     private var nextBtn: UIButton?
     private var endObs: NSObjectProtocol?
     private var token = 0
-    private var statusObs: NSKeyValueObservation?
     private var onPlay: ((Episode) -> Void)?
 
     private var hasNext: Bool { index + 1 < episodes.count }
@@ -86,12 +85,7 @@ final class EpisodePlayer: NSObject {
         if let r = referer, let ru = URL(string: r), let scheme = ru.scheme, let h = ru.host {
             opts = ["AVURLAssetHTTPHeaderFieldsKey": ["Referer": r, "Origin": "\(scheme)://\(h)"]]
         }
-        try? AVAudioSession.sharedInstance().setCategory(.playback)
-        try? AVAudioSession.sharedInstance().setActive(true)
         let item = AVPlayerItem(asset: AVURLAsset(url: url, options: opts))
-        statusObs = item.observe(\.status, options: [.new]) { [weak self] it, _ in
-            if it.status == .readyToPlay { DispatchQueue.main.async { self?.avc?.player?.play() } }
-        }
         if let o = endObs { NotificationCenter.default.removeObserver(o) }
         endObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             self?.next()
@@ -216,19 +210,17 @@ enum AdBlock {
       var adRe = /(Quảng cáo còn|Quang cao con|Advertisement|Ad\\s*[:\\d])/i;
       var skipRe = /^\\s*(bỏ qua|bo qua|skip|skip ad|skip ads|bỏ qua quảng cáo)\\s*$/i;
       function visible(el){ var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
-      // Tu dong phat phim (60 giay dau sau khi mo trang), khong ep phat lai neu nguoi dung tam dung
-      var apT0 = Date.now(), apDone = false, apClick = 0, apCenter = 0;
-      var playSel = '.jw-icon-display,.jw-display-icon-container,.vjs-big-play-button,.plyr__control--overlaid,.play-btn,.btn-play,.fp-play,.jwplayer .jw-icon-playback,.art-state,.dplayer-mobile-play,.dplayer-play-icon,.mejs__overlay-button,.vjs-play-control,[aria-label="Play"],[aria-label="Phát"],[title="Play"],[title="Phát"]';
-      function apActive(){ return !apDone && Date.now() - apT0 < 60000; }
+      // Tu dong phat: bam nut play (ke ca nut play cua man hinh quang cao), toi da 90 giay dau
+      var apT0 = Date.now(), apDone = false, apClick = 0, apN = 0;
+      var playSel = '.jw-icon-display,.jw-display-icon-container,.vjs-big-play-button,.plyr__control--overlaid,.play-btn,.btn-play,.fp-play,.art-state,.dplayer-mobile-play,.dplayer-play-icon,.mejs__overlay-button,[aria-label="Play"],[aria-label="Phát"],[title="Play"],[title="Phát"]';
+      var playRe = /(^|[\\s_-])(play|big-play|play-btn|btn-play|play-button|start|start-btn)([\\s_-]|$)/i;
+      function apActive(){ return !apDone && Date.now() - apT0 < 90000; }
       function tryPlay(v){ try { var pr = v.play(); if (pr && pr.catch) pr.catch(function(){}); } catch(e){} }
       ['loadedmetadata','loadeddata','canplay'].forEach(function(ev){
         document.addEventListener(ev, function(e){
           if (apActive() && e.target && e.target.tagName === 'VIDEO') tryPlay(e.target);
         }, true);
       });
-      document.addEventListener('playing', function(e){
-        if (e.target && e.target.tagName === 'VIDEO' && !adRe.test(document.body ? document.body.innerText : '')) apDone = true;
-      }, true);
       function fire(el){
         ['pointerdown','touchstart','mousedown','pointerup','touchend','mouseup','click'].forEach(function(t){
           try {
@@ -240,23 +232,38 @@ enum AdBlock {
         });
         try { if (el.click) el.click(); } catch(e){}
       }
-      var apPts = [[0.5, 0.5], [0.06, 0.93], [0.5, 0.5], [0.04, 0.9], [0.5, 0.45], [0.5, 0.55]], apN = 0;
+      function findPlayBtn(){
+        var bs = document.querySelectorAll(playSel);
+        for (var m = 0; m < bs.length; m++) { if (visible(bs[m])) return bs[m]; }
+        // Tim tong quat: phan tu co class/id/aria-label/title la "play"
+        var all = document.querySelectorAll('button,div,span,a,svg,i,img'), best = null, bestA = 0;
+        var maxA = window.innerWidth * window.innerHeight * 0.6;
+        for (var n = 0; n < all.length; n++) {
+          var e = all[n];
+          var key = (typeof e.className === 'string' ? e.className : (e.className && e.className.baseVal) || '') + ' ' + (e.id || '') + ' ' + (e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '');
+          if (!playRe.test(key) || /pause|replay|playlist|player/i.test(key)) continue;
+          if (!visible(e)) continue;
+          var r = e.getBoundingClientRect(), ar = r.width * r.height;
+          if (ar > bestA && ar < maxA) { best = e; bestA = ar; }
+        }
+        return best;
+      }
       function autoplay(inAd){
-        if (!apActive() || inAd) return;
+        if (!apActive()) return;
         var vs = document.querySelectorAll('video'), playing = false;
         for (var k = 0; k < vs.length; k++) { if (!vs[k].paused && vs[k].currentTime > 0) playing = true; }
-        if (playing) { apDone = true; return; }
+        // Dang phat phim that (khong phai quang cao) thi dung
+        if (playing && !inAd) { apDone = true; return; }
+        if (playing) return;
         for (var k2 = 0; k2 < vs.length; k2++) tryPlay(vs[k2]);
         var now = Date.now();
-        if (now - apClick > 1500) {
-          var bs = document.querySelectorAll(playSel);
-          for (var m = 0; m < bs.length; m++) { if (visible(bs[m])) { fire(bs[m]); apClick = now; return; } }
-        }
-        // Khong thay nut: bam vao giua man hinh, roi goc duoi ben trai (nut play tren thanh dieu khien)
-        // Video co the chua ton tai (player chi tao the video sau khi bam), nen khong can co <video>
-        if (window.innerWidth > 200 && window.innerHeight > 120 && now - apCenter > 2500 && now - apT0 > 1500 && apN < apPts.length * 2) {
-          apCenter = now;
-          var pt = apPts[apN % apPts.length]; apN++;
+        if (now - apClick < 1500) return;
+        apClick = now;
+        var b = findPlayBtn();
+        if (b) { fire(b); return; }
+        // Khong thay nut: bam giua man hinh, roi goc duoi ben trai (toi da vai lan)
+        if (window.innerWidth > 200 && window.innerHeight > 120 && now - apT0 > 2500 && apN < 6) {
+          var pt = [[0.5, 0.5], [0.06, 0.93]][apN % 2]; apN++;
           var el = document.elementFromPoint(window.innerWidth * pt[0], window.innerHeight * pt[1]);
           if (el && el.tagName !== 'IFRAME' && el.tagName !== 'HTML' && el.tagName !== 'BODY') fire(el);
         }
