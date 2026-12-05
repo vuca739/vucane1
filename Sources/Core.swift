@@ -251,30 +251,36 @@ enum Library {
     }
     // MARK: Xuat / nhap du lieu ca nhan (yeu thich, lich su, tien trinh xem)
     static func exportData() -> Data? {
-        let d = UserDefaults.standard
-        let obj: [String: Any] = [
-            "app": "PhimLegacy",
-            "version": 1,
-            "exportedAt": ISO8601DateFormatter().string(from: Date()),
-            "fav": load("fav"),
-            "hist": load("hist"),
-            "prog": d.dictionary(forKey: "prog") as? [String: [String: String]] ?? [:]
-        ]
+        let ud = UserDefaults.standard
+        let prog: [String: [String: String]] = (ud.dictionary(forKey: "prog") as? [String: [String: String]]) ?? [:]
+        let fav: [[String: String]] = load("fav")
+        let hist: [[String: String]] = load("hist")
+        let stamp: String = ISO8601DateFormatter().string(from: Date())
+        var obj: [String: Any] = [:]
+        obj["app"] = "PhimLegacy"
+        obj["version"] = 1
+        obj["exportedAt"] = stamp
+        obj["fav"] = fav
+        obj["hist"] = hist
+        obj["prog"] = prog
         return try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted])
     }
 
     /// replace = true: thay toan bo; false: gop (giu du lieu hien co, them du lieu moi, tien trinh lay ban nhap vao)
     static func importData(_ data: Data, replace: Bool) -> (fav: Int, hist: Int, prog: Int)? {
-        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              (obj["app"] as? String) == "PhimLegacy" else { return nil }
-        let inFav = obj["fav"] as? [[String: String]] ?? []
-        let inHist = obj["hist"] as? [[String: String]] ?? []
-        let inProg = obj["prog"] as? [String: [String: String]] ?? [:]
+        guard let parsed = try? JSONSerialization.jsonObject(with: data),
+              let obj = parsed as? [String: Any],
+              let appName = obj["app"] as? String, appName == "PhimLegacy" else { return nil }
+        let inFav: [[String: String]] = (obj["fav"] as? [[String: String]]) ?? []
+        let inHist: [[String: String]] = (obj["hist"] as? [[String: String]]) ?? []
+        let inProg: [String: [String: String]] = (obj["prog"] as? [String: [String: String]]) ?? [:]
         func merged(_ old: [[String: String]], _ new: [[String: String]]) -> [[String: String]] {
             var out = old
-            let seen = Set(old.compactMap { $0["slug"] })
-            var seenNew = seen
-            for i in new { if let s = i["slug"], !seenNew.contains(s) { out.append(i); seenNew.insert(s) } }
+            var seenNew = Set<String>()
+            for i in old { if let s = i["slug"] { seenNew.insert(s) } }
+            for i in new {
+                if let s = i["slug"], !seenNew.contains(s) { out.append(i); seenNew.insert(s) }
+            }
             return out
         }
         if replace {

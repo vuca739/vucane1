@@ -68,10 +68,9 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
             tf.returnKeyType = .done
             tf.delegate = self
             tf.layer.cornerRadius = 6
-            tf.text = s == 0 ? Settings.apiBase : Settings.m3uURL
-            tf.attributedPlaceholder = NSAttributedString(
-                string: s == 0 ? Settings.defaultAPI : Settings.defaultM3U,
-                attributes: [.foregroundColor: UIColor.gray])
+            tf.text = (s == 0) ? Settings.apiBase : Settings.m3uURL
+            let ph: String = (s == 0) ? Settings.defaultAPI : Settings.defaultM3U
+            tf.attributedPlaceholder = NSAttributedString(string: ph, attributes: [NSAttributedString.Key.foregroundColor: UIColor.gray])
             fields[s] = tf
 
             let edit = UIButton(type: .system)
@@ -79,10 +78,13 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
             editBtns[s] = edit
             let upd = UIButton(type: .system)
             styleButton(upd, "Cập nhật", tag: s, action: #selector(updateTapped(_:)))
-            let row = UIStackView(arrangedSubviews: [edit, upd, UIView()])
+            let spacer = UIView()
+            let rowItems: [UIView] = [edit, upd, spacer]
+            let row = UIStackView(arrangedSubviews: rowItems)
             row.axis = .horizontal
             row.spacing = 10
-            let col = UIStackView(arrangedSubviews: [tf, row])
+            let colItems: [UIView] = [tf, row]
+            let col = UIStackView(arrangedSubviews: colItems)
             col.axis = .vertical
             col.spacing = 10
             col.translatesAutoresizingMaskIntoConstraints = false
@@ -105,7 +107,8 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
             c.accessoryView = sw
         default:
             c.selectionStyle = .default
-            c.textLabel?.text = ip.row == 0 ? "Xuất file log (lịch sử, yêu thích, tiến trình)" : "Nhập file log"
+            let title: String = (ip.row == 0) ? "Xuất file log (lịch sử, yêu thích, tiến trình)" : "Nhập file log"
+            c.textLabel?.text = title
             c.textLabel?.textColor = .accent
         }
         return c
