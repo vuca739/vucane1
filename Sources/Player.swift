@@ -195,7 +195,9 @@ enum AdBlock {
         "highperformanceformat.com", "effectivegatecpm.com", "profitablecpmrate.com",
         "onclickads.net", "clickadu.com", "hilltopads.net", "adcash.com", "admaven.com",
         "a-ads.com", "adnxs.com", "taboola.com", "outbrain.com", "mgid.com", "revcontent.com",
-        "adskeeper.com", "monetag.com", "tsyndicate.com", "bidgear.com", "acscdn.com"
+        "adskeeper.com", "monetag.com", "tsyndicate.com", "bidgear.com", "acscdn.com",
+        // Video quang cao pre-roll cua trang embed (nam tren GitHub raw). Trang se hien thong bao "khong tai duoc quang cao" -> app tu dong dong thong bao.
+        "raw.githubusercontent.com"
     ]
 
     static let js = """
@@ -282,6 +284,20 @@ enum AdBlock {
         var body = document.body; if (!body) return;
         var txt = body.innerText || '';
         var inAd = adRe.test(txt);
+        // Bang thong bao "Chua tai duoc quang cao" cua trang: an di (va bam "Dong thong bao") roi phat tiep
+        var g = document.getElementById('stream-guard-message');
+        if (g) {
+          var box = g, n = 0;
+          while (box.parentElement && n < 8) {
+            var cs = window.getComputedStyle(box.parentElement);
+            box = box.parentElement; n++;
+            var r = box.getBoundingClientRect();
+            if ((cs.position === 'fixed' || cs.position === 'absolute') && r.width >= window.innerWidth * 0.8 && r.height >= window.innerHeight * 0.8) break;
+          }
+          if (box !== document.body && box !== document.documentElement) box.style.setProperty('display', 'none', 'important');
+          apT0 = Date.now();
+          try { var jw0 = window.jwplayer(); if (jw0 && jw0.play) jw0.play(true); } catch(e){}
+        }
         autoplay(inAd);
         jwTick(inAd);
         endPoll();
