@@ -15,22 +15,132 @@ func playStream(_ urlString: String, from vc: UIViewController, referer: String?
     vc.present(p, animated: true) { p.player?.play() }
 }
 
-/// Mo link embed: co gang lay thang link .m3u8 trong trang embed de phat bang AVPlayer
-/// (khong qua player web nen khong co quang cao pre-roll). That bai thi moi mo WebView.
-func openEmbed(_ urlString: String, from vc: UIViewController) {
-    guard let url = URL(string: urlString) else { return }
-    if let direct = EmbedResolver.m3u8InQuery(url) {
-        playStream(direct, from: vc, referer: urlString); return
+/// Phat danh sach tap: nut "Tap sau" trong player + tu dong chuyen tap khi het.
+/// Tu dong chuyen tap chi hoat dong voi AVPlayer (m3u8). Trang embed (WebView) chi co nut "Tap sau".
+final class EpisodePlayer: NSObject {
+    static let shared = EpisodePlayer()
+
+    private var episodes: [Episode] = []
+    private var index = 0
+    private weak var host: UIViewController?
+    private weak var avc: AVPlayerViewController?
+    private var nextBtn: UIButton?
+    private var endObs: NSObjectProtocol?
+    private var token = 0
+
+    private var hasNext: Bool { index + 1 < episodes.count }
+
+    func start(_ eps: [Episode], index: Int, from host: UIViewController) {
+        episodes = eps
+        self.index = index
+        self.host = host
+        play()
     }
-    let spin = UIActivityIndicatorView(style: .whiteLarge)
-    spin.color = .gray
-    spin.center = vc.view.center
-    vc.view.addSubview(spin)
-    spin.startAnimating()
-    EmbedResolver.resolve(url) { m3u8 in
-        spin.removeFromSuperview()
-        if let m = m3u8 { playStream(m, from: vc, referer: urlString) }
-        else { openWeb(urlString, from: vc) }
+
+    @objc private func nextTapped() { next() }
+
+    func next() {
+        guard hasNext else { return }
+        index += 1
+        play()
+    }
+
+    private enum Result { case stream(String, String?), web(String), none }
+
+    private func play() {
+        token += 1
+        let t = token
+        let ep = episodes[index]
+        resolve(ep) { [weak self] r in
+            guard let self = self, t == self.token else { return }
+            switch r {
+            case .stream(let u, let ref): self.playAV(u, referer: ref)
+            case .web(let u): self.showWeb(u)
+            case .none: self.showNoLink()
+            }
+        }
+    }
+
+    private func resolve(_ ep: Episode, _ done: @escaping (Result) -> Void) {
+        if let m = ep.m3u8 { done(.stream(m, nil)); return }
+        guard let e = ep.embed, let url = URL(string: e) else { done(.none); return }
+        if let direct = EmbedResolver.m3u8InQuery(url) { done(.stream(direct, e)); return }
+        let holder: UIView? = (avc?.presentingViewController != nil ? avc?.view : host?.view)
+        let spin = UIActivityIndicatorView(style: .whiteLarge)
+        spin.color = .gray
+        if let h = holder { spin.center = CGPoint(x: h.bounds.midX, y: h.bounds.midY); h.addSubview(spin) }
+        spin.startAnimating()
+        EmbedResolver.resolve(url) { m3u8 in
+            spin.removeFromSuperview()
+            if let m = m3u8 { done(.stream(m, e)) } else { done(.web(e)) }
+        }
+    }
+
+    private func playAV(_ urlString: String, referer: String?) {
+        guard let url = URL(string: urlString), let host = host else { return }
+        var opts: [String: Any]? = nil
+        if let r = referer, let ru = URL(string: r), let scheme = ru.scheme, let h = ru.host {
+            opts = ["AVURLAssetHTTPHeaderFieldsKey": ["Referer": r, "Origin": "\(scheme)://\(h)"]]
+        }
+        let item = AVPlayerItem(asset: AVURLAsset(url: url, options: opts))
+        if let o = endObs { NotificationCenter.default.removeObserver(o) }
+        endObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+            self?.next()
+        }
+        if let a = avc, a.presentingViewController != nil {
+            a.player?.replaceCurrentItem(with: item)
+            a.player?.play()
+        } else {
+            let a = AVPlayerViewController()
+            a.player = AVPlayer(playerItem: item)
+            a.modalPresentationStyle = .fullScreen
+            avc = a
+            addNextButton(to: a)
+            let start = { host.present(a, animated: true) { a.player?.play() } }
+            if host.presentedViewController != nil { host.dismiss(animated: false, completion: start) } else { start() }
+        }
+        updateButton()
+    }
+
+    private func addNextButton(to a: AVPlayerViewController) {
+        let b = UIButton(type: .system)
+        b.setTitleColor(.white, for: .normal)
+        b.titleLabel?.font = UIFont.boldSystemFont(ofSize: 15)
+        b.backgroundColor = UIColor(white: 0, alpha: 0.6)
+        b.layer.cornerRadius = 8
+        b.contentEdgeInsets = UIEdgeInsets(top: 8, left: 14, bottom: 8, right: 14)
+        b.addTarget(self, action: #selector(nextTapped), for: .touchUpInside)
+        b.translatesAutoresizingMaskIntoConstraints = false
+        a.view.addSubview(b)
+        NSLayoutConstraint.activate([
+            b.trailingAnchor.constraint(equalTo: a.view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            b.bottomAnchor.constraint(equalTo: a.view.safeAreaLayoutGuide.bottomAnchor, constant: -90)
+        ])
+        nextBtn = b
+    }
+
+    private func updateButton() {
+        guard let b = nextBtn else { return }
+        if hasNext {
+            b.setTitle("Tập sau: \(episodes[index + 1].name)  ▶", for: .normal)
+            b.isHidden = false
+        } else {
+            b.isHidden = true
+        }
+    }
+
+    private func showWeb(_ urlString: String) {
+        guard let host = host else { return }
+        let cb: (() -> Void)? = hasNext ? { [weak self] in self?.next() } : nil
+        let open = { openWeb(urlString, from: host, onNext: cb) }
+        if host.presentedViewController != nil { host.dismiss(animated: false, completion: open) } else { open() }
+    }
+
+    private func showNoLink() {
+        guard let host = host else { return }
+        let ac = UIAlertController(title: "Không có link phát", message: nil, preferredStyle: .alert)
+        ac.addAction(UIAlertAction(title: "OK", style: .default))
+        (host.presentedViewController ?? host).present(ac, animated: true)
     }
 }
 
@@ -63,9 +173,11 @@ enum EmbedResolver {
     }
 }
 
-func openWeb(_ urlString: String, from vc: UIViewController) {
+func openWeb(_ urlString: String, from vc: UIViewController, onNext: (() -> Void)? = nil) {
     guard let url = URL(string: urlString) else { return }
-    let n = UINavigationController(rootViewController: WebViewController(url: url))
+    let w = WebViewController(url: url)
+    w.onNext = onNext
+    let n = UINavigationController(rootViewController: w)
     n.modalPresentationStyle = .fullScreen
     vc.present(n, animated: true)
 }
@@ -165,6 +277,7 @@ enum AdBlock {
 
 final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private var hosts: [String] = []
+    var onNext: (() -> Void)?
     private let url: URL
     private var web: WKWebView!
 
@@ -191,9 +304,13 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         web.uiDelegate = self
         view.addSubview(web)
         navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(close))
-        navigationItem.rightBarButtonItems = [
+        var right = [
             UIBarButtonItem(title: "Mở bằng Safari", style: .plain, target: self, action: #selector(openSafari)),
             UIBarButtonItem(title: "Hosts", style: .plain, target: self, action: #selector(showHosts))]
+        if onNext != nil {
+            right.insert(UIBarButtonItem(title: "Tập sau ▶", style: .plain, target: self, action: #selector(nextTapped)), at: 0)
+        }
+        navigationItem.rightBarButtonItems = right
 
         let html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>"
             + "<body style='margin:0;background:#000'><iframe src=\"\(url.absoluteString)\" "
@@ -209,6 +326,11 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     @objc private func close() {
         web.configuration.userContentController.removeScriptMessageHandler(forName: "hosts")
         dismiss(animated: true)
+    }
+    @objc private func nextTapped() {
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "hosts")
+        let cb = onNext
+        dismiss(animated: false) { cb?() }
     }
     @objc private func showHosts() {
         let text = hosts.joined(separator: "\n")

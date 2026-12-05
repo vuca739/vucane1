@@ -95,14 +95,8 @@ final class DetailViewController: UITableViewController {
     private func play(_ ep: Episode) {
         guard let d = detail else { return }
         Library.addHistory(d.film)
-        if let m = ep.m3u8 {
-            playStream(m, from: self)
-        } else if let e = ep.embed {
-            openEmbed(e, from: self)
-        } else {
-            let ac = UIAlertController(title: "Không có link phát", message: nil, preferredStyle: .alert)
-            ac.addAction(UIAlertAction(title: "OK", style: .default))
-            present(ac, animated: true)
-        }
+        let list = episodes
+        let i = list.firstIndex { $0.name == ep.name && $0.m3u8 == ep.m3u8 && $0.embed == ep.embed } ?? 0
+        EpisodePlayer.shared.start(list, index: i, from: self)
     }
 }
