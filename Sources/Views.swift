@@ -6,6 +6,7 @@ final class PosterCell: UICollectionViewCell {
     private let img = UIImageView()
     private let title = UILabel()
     private let badge = UILabel()
+    private let watched = UILabel()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -21,7 +22,13 @@ final class PosterCell: UICollectionViewCell {
         badge.backgroundColor = .accent
         badge.layer.cornerRadius = 4
         badge.clipsToBounds = true
-        for v in [img, title, badge] as [UIView] {
+        watched.font = .systemFont(ofSize: 10, weight: .bold)
+        watched.textColor = .white
+        watched.backgroundColor = UIColor(white: 0, alpha: 0.7)
+        watched.textAlignment = .center
+        watched.layer.cornerRadius = 4
+        watched.clipsToBounds = true
+        for v in [img, title, badge, watched] as [UIView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             contentView.addSubview(v)
         }
@@ -35,7 +42,11 @@ final class PosterCell: UICollectionViewCell {
             title.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             badge.topAnchor.constraint(equalTo: img.topAnchor, constant: 4),
             badge.leadingAnchor.constraint(equalTo: img.leadingAnchor, constant: 4),
-            badge.trailingAnchor.constraint(lessThanOrEqualTo: img.trailingAnchor, constant: -4)
+            badge.trailingAnchor.constraint(lessThanOrEqualTo: img.trailingAnchor, constant: -4),
+            watched.leadingAnchor.constraint(equalTo: img.leadingAnchor, constant: 4),
+            watched.trailingAnchor.constraint(equalTo: img.trailingAnchor, constant: -4),
+            watched.bottomAnchor.constraint(equalTo: img.bottomAnchor, constant: -4),
+            watched.heightAnchor.constraint(equalToConstant: 18)
         ])
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -44,6 +55,12 @@ final class PosterCell: UICollectionViewCell {
         title.text = f.name
         badge.text = f.badge.isEmpty ? nil : " \(f.badge) "
         badge.isHidden = f.badge.isEmpty
+        if let p = Library.progress(f.slug) {
+            watched.text = "Đã xem: " + (Int(p.ep) != nil ? "Tập \(p.ep)" : p.ep)
+            watched.isHidden = false
+        } else {
+            watched.isHidden = true
+        }
         ImageLoader.shared.load(f.thumb, into: img)
     }
 }
@@ -243,13 +260,18 @@ final class EpisodeCell: UICollectionViewCell {
         ])
     }
     required init?(coder: NSCoder) { fatalError() }
-    func set(_ text: String) { label.text = text }
+    func set(_ text: String, watched: Bool = false) {
+        label.text = text
+        contentView.backgroundColor = watched ? .accent : .card
+        label.textColor = watched ? .black : .white
+    }
 }
 
 final class EpisodeGridCell: UITableViewCell, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
     static let id = "EpisodeGridCell"
     private let cv: UICollectionView
     private var episodes: [Episode] = []
+    private var current: String?
     private var width: CGFloat = 320
     var onSelect: ((Episode) -> Void)?
 
@@ -285,8 +307,9 @@ final class EpisodeGridCell: UITableViewCell, UICollectionViewDataSource, UIColl
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(_ eps: [Episode], width: CGFloat) {
+    func configure(_ eps: [Episode], width: CGFloat, current: String? = nil) {
         episodes = eps
+        self.current = current
         self.width = width
         cv.reloadData()
     }
@@ -295,7 +318,7 @@ final class EpisodeGridCell: UITableViewCell, UICollectionViewDataSource, UIColl
     func collectionView(_ c: UICollectionView, cellForItemAt ip: IndexPath) -> UICollectionViewCell {
         let cell = c.dequeueReusableCell(withReuseIdentifier: EpisodeCell.id, for: ip) as! EpisodeCell
         let n = episodes[ip.item].name
-        cell.set(Int(n) != nil ? "Tập \(n)" : n)
+        cell.set(Int(n) != nil ? "Tập \(n)" : n, watched: n == current)
         return cell
     }
     func collectionView(_ c: UICollectionView, layout l: UICollectionViewLayout, sizeForItemAt ip: IndexPath) -> CGSize {

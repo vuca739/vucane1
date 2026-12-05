@@ -230,6 +230,17 @@ enum Library {
         save(list, "fav")
         return true
     }
+    // Tap da xem gan nhat cua tung phim: slug -> (server, ten tap)
+    static func setProgress(_ slug: String, server: Int, ep: String) {
+        var d = UserDefaults.standard.dictionary(forKey: "prog") as? [String: [String: String]] ?? [:]
+        d[slug] = ["server": String(server), "ep": ep]
+        UserDefaults.standard.set(d, forKey: "prog")
+    }
+    static func progress(_ slug: String) -> (server: Int, ep: String)? {
+        let d = UserDefaults.standard.dictionary(forKey: "prog") as? [String: [String: String]] ?? [:]
+        guard let p = d[slug], let ep = p["ep"], !ep.isEmpty else { return nil }
+        return (Int(p["server"] ?? "0") ?? 0, ep)
+    }
     static func addHistory(_ f: Film) {
         var list = load("hist").filter { $0["slug"] != f.slug }
         list.insert(dict(f), at: 0)

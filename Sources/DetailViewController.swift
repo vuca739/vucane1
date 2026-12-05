@@ -40,6 +40,7 @@ final class DetailViewController: UITableViewController {
             guard let self = self else { return }
             if let d = d {
                 self.detail = d
+                if let pr = Library.progress(self.slug), pr.server < d.servers.count { self.serverIndex = pr.server }
                 self.title = d.film.name
                 self.status.text = nil
                 self.tableView.reloadData()
@@ -86,7 +87,8 @@ final class DetailViewController: UITableViewController {
             return c
         case .episodes:
             let c = tv.dequeueReusableCell(withIdentifier: EpisodeGridCell.id, for: ip) as! EpisodeGridCell
-            c.configure(episodes, width: tv.bounds.width)
+            let pr = Library.progress(slug)
+            c.configure(episodes, width: tv.bounds.width, current: (pr?.server == serverIndex) ? pr?.ep : nil)
             c.onSelect = { [weak self] ep in self?.play(ep) }
             return c
         }
@@ -97,6 +99,12 @@ final class DetailViewController: UITableViewController {
         Library.addHistory(d.film)
         let list = episodes
         let i = list.firstIndex { $0.name == ep.name && $0.m3u8 == ep.m3u8 && $0.embed == ep.embed } ?? 0
-        EpisodePlayer.shared.start(list, index: i, from: self)
+        let server = serverIndex
+        EpisodePlayer.shared.start(list, index: i, from: self) { [weak self] e in
+            guard let self = self else { return }
+            Library.setProgress(self.slug, server: server, ep: e.name)
+            Library.addHistory(d.film)
+            self.tableView.reloadData()
+        }
     }
 }

@@ -27,10 +27,12 @@ final class EpisodePlayer: NSObject {
     private var nextBtn: UIButton?
     private var endObs: NSObjectProtocol?
     private var token = 0
+    private var onPlay: ((Episode) -> Void)?
 
     private var hasNext: Bool { index + 1 < episodes.count }
 
-    func start(_ eps: [Episode], index: Int, from host: UIViewController) {
+    func start(_ eps: [Episode], index: Int, from host: UIViewController, onPlay: ((Episode) -> Void)? = nil) {
+        self.onPlay = onPlay
         episodes = eps
         self.index = index
         self.host = host
@@ -51,6 +53,7 @@ final class EpisodePlayer: NSObject {
         token += 1
         let t = token
         let ep = episodes[index]
+        onPlay?(ep)
         resolve(ep) { [weak self] r in
             guard let self = self, t == self.token else { return }
             switch r {
