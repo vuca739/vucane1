@@ -135,7 +135,11 @@ final class EpisodePlayer: NSObject {
     private func showWeb(_ urlString: String) {
         guard let host = host else { return }
         let cb: (() -> Void)? = hasNext ? { [weak self] in self?.next() } : nil
-        let open = { openWeb(urlString, from: host, onNext: cb) }
+        let open = {
+            openWeb(urlString, from: host, onNext: cb, onStream: { [weak self] u in
+                self?.playAV(u, referer: urlString)
+            })
+        }
         if host.presentedViewController != nil { host.dismiss(animated: false, completion: open) } else { open() }
     }
 
@@ -176,10 +180,11 @@ enum EmbedResolver {
     }
 }
 
-func openWeb(_ urlString: String, from vc: UIViewController, onNext: (() -> Void)? = nil) {
+func openWeb(_ urlString: String, from vc: UIViewController, onNext: (() -> Void)? = nil, onStream: ((String) -> Void)? = nil) {
     guard let url = URL(string: urlString) else { return }
     let w = WebViewController(url: url)
     w.onNext = onNext
+    w.onStream = onStream
     let n = UINavigationController(rootViewController: w)
     n.modalPresentationStyle = .fullScreen
     vc.present(n, animated: true)
@@ -210,69 +215,52 @@ enum AdBlock {
       var adRe = /(Quảng cáo còn|Quang cao con|Advertisement|Ad\\s*[:\\d])/i;
       var skipRe = /^\\s*(bỏ qua|bo qua|skip|skip ad|skip ads|bỏ qua quảng cáo)\\s*$/i;
       function visible(el){ var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
-      // Tu dong phat: bam nut play (ke ca nut play cua man hinh quang cao), toi da 90 giay dau
-      var apT0 = Date.now(), apDone = false, apClick = 0, apN = 0;
-      var playSel = '.jw-icon-display,.jw-display-icon-container,.vjs-big-play-button,.plyr__control--overlaid,.play-btn,.btn-play,.fp-play,.art-state,.dplayer-mobile-play,.dplayer-play-icon,.mejs__overlay-button,[aria-label="Play"],[aria-label="Phát"],[title="Play"],[title="Phát"]';
-      var playRe = /(^|[\\s_-])(play|big-play|play-btn|btn-play|play-button|start|start-btn)([\\s_-]|$)/i;
-      function apActive(){ return !apDone && Date.now() - apT0 < 90000; }
-      function tryPlay(v){ try { var pr = v.play(); if (pr && pr.catch) pr.catch(function(){}); } catch(e){} }
-      ['loadedmetadata','loadeddata','canplay'].forEach(function(ev){
-        document.addEventListener(ev, function(e){
-          if (apActive() && e.target && e.target.tagName === 'VIDEO') tryPlay(e.target);
-        }, true);
-      });
-      function fire(el){
-        ['pointerdown','touchstart','mousedown','pointerup','touchend','mouseup','click'].forEach(function(t){
-          try {
-            var ev = (t.indexOf('pointer') === 0 && window.PointerEvent)
-              ? new PointerEvent(t, {bubbles:true, cancelable:true, view:window, pointerType:'touch', isPrimary:true})
-              : new MouseEvent(t, {bubbles:true, cancelable:true, view:window});
-            el.dispatchEvent(ev);
-          } catch(e){}
-        });
-        try { if (el.click) el.click(); } catch(e){}
-      }
-      function findPlayBtn(){
-        var bs = document.querySelectorAll(playSel);
-        for (var m = 0; m < bs.length; m++) { if (visible(bs[m])) return bs[m]; }
-        // Tim tong quat: phan tu co class/id/aria-label/title la "play"
-        var all = document.querySelectorAll('button,div,span,a,svg,i,img'), best = null, bestA = 0;
-        var maxA = window.innerWidth * window.innerHeight * 0.6;
-        for (var n = 0; n < all.length; n++) {
-          var e = all[n];
-          var key = (typeof e.className === 'string' ? e.className : (e.className && e.className.baseVal) || '') + ' ' + (e.id || '') + ' ' + (e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '');
-          if (!playRe.test(key) || /pause|replay|playlist|player/i.test(key)) continue;
-          if (!visible(e)) continue;
-          var r = e.getBoundingClientRect(), ar = r.width * r.height;
-          if (ar > bestA && ar < maxA) { best = e; bestA = ar; }
-        }
-        return best;
-      }
+      // Tu dong phat phim (toi da 20 giay dau sau khi mo trang), khong ep phat lai neu nguoi dung tam dung
+      var apT0 = Date.now(), apDone = false, apClick = 0;
+      var playSel = '.jw-icon-display,.vjs-big-play-button,.plyr__control--overlaid,.play-btn,.btn-play,.fp-play,.jw-display-icon-container,[aria-label="Play"],[aria-label="Phát"],[title="Play"]';
       function autoplay(inAd){
-        if (!apActive()) return;
+        if (apDone || inAd || Date.now() - apT0 > 20000) return;
         var vs = document.querySelectorAll('video'), playing = false;
         for (var k = 0; k < vs.length; k++) { if (!vs[k].paused && vs[k].currentTime > 0) playing = true; }
-        // Dang phat phim that (khong phai quang cao) thi dung
-        if (playing && !inAd) { apDone = true; return; }
-        if (playing) return;
-        for (var k2 = 0; k2 < vs.length; k2++) tryPlay(vs[k2]);
-        var now = Date.now();
-        if (now - apClick < 1500) return;
-        apClick = now;
-        var b = findPlayBtn();
-        if (b) { fire(b); return; }
-        // Khong thay nut: bam giua man hinh, roi goc duoi ben trai (toi da vai lan)
-        if (window.innerWidth > 200 && window.innerHeight > 120 && now - apT0 > 2500 && apN < 6) {
-          var pt = [[0.5, 0.5], [0.06, 0.93]][apN % 2]; apN++;
-          var el = document.elementFromPoint(window.innerWidth * pt[0], window.innerHeight * pt[1]);
-          if (el && el.tagName !== 'IFRAME' && el.tagName !== 'HTML' && el.tagName !== 'BODY') fire(el);
+        if (playing) { apDone = true; return; }
+        for (var k2 = 0; k2 < vs.length; k2++) {
+          try { var pr = vs[k2].play(); if (pr && pr.catch) pr.catch(function(){}); } catch(e){}
         }
+        if (vs.length && Date.now() - apClick > 2000) {
+          var bs = document.querySelectorAll(playSel);
+          for (var m = 0; m < bs.length; m++) { if (visible(bs[m])) { try { bs[m].click(); } catch(e){} apClick = Date.now(); break; } }
+        }
+      }
+
+      // JW Player (trang embed streamc dung JW): dieu khien thang bang API, khong can bam nut do
+      var jwSent = false, jwT = 0;
+      function jwTick(inAd){
+        try {
+          if (!window.jwplayer) return;
+          var jw = window.jwplayer();
+          if (!jw || !jw.getState) return;
+          if (!jwSent && jw.getPlaylist) {
+            var pl = jw.getPlaylist(), it = pl && pl[0], f = null;
+            if (it) { f = it.file || (it.sources && it.sources[0] && it.sources[0].file); }
+            if (f && /\\.(m3u8|mp4)(\\?|$)/i.test(f)) {
+              jwSent = true;
+              // Gui link video that ve app de phat bang player iOS (khong quang cao)
+              window.webkit.messageHandlers.stream.postMessage(new URL(f, location.href).href);
+            }
+          }
+          var st = jw.getState();
+          if (inAd && jw.skipAd) { try { jw.skipAd(); } catch(e){} }
+          if (Date.now() - apT0 < 30000 && (st === 'idle' || st === 'paused') && Date.now() - jwT > 1500) {
+            jwT = Date.now(); jw.play(true);
+          }
+        } catch(e){}
       }
       function tick(){
         var body = document.body; if (!body) return;
         var txt = body.innerText || '';
         var inAd = adRe.test(txt);
         autoplay(inAd);
+        jwTick(inAd);
         var els = body.querySelectorAll('button,a,div,span');
         for (var i = 0; i < els.length; i++) {
           var el = els[i];
@@ -340,6 +328,8 @@ enum AdBlock {
 final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private var hosts: [String] = []
     var onNext: (() -> Void)?
+    var onStream: ((String) -> Void)?
+    private var streamHandled = false
     private let url: URL
     private var web: WKWebView!
 
@@ -354,6 +344,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         view.backgroundColor = .black
         let ucc = WKUserContentController()
         ucc.add(self, name: "hosts")
+        ucc.add(self, name: "stream")
         ucc.addUserScript(WKUserScript(source: AdBlock.js, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
@@ -387,11 +378,15 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     @objc private func close() {
-        web.configuration.userContentController.removeScriptMessageHandler(forName: "hosts")
+        removeHandlers()
         dismiss(animated: true)
     }
-    @objc private func nextTapped() {
+    private func removeHandlers() {
         web.configuration.userContentController.removeScriptMessageHandler(forName: "hosts")
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "stream")
+    }
+    @objc private func nextTapped() {
+        removeHandlers()
         let cb = onNext
         dismiss(animated: false) { cb?() }
     }
@@ -403,7 +398,15 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         present(ac, animated: true)
     }
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
-        if let h = m.body as? String, !hosts.contains(h) { hosts.append(h) }
+        guard let s = m.body as? String else { return }
+        if m.name == "stream" {
+            if streamHandled { return }
+            streamHandled = true
+            removeHandlers()
+            onStream?(s)
+        } else if !hosts.contains(s) {
+            hosts.append(s)
+        }
     }
     @objc private func openSafari() { UIApplication.shared.open(url) }
 
