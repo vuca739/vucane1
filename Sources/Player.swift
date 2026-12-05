@@ -230,10 +230,17 @@ enum AdBlock {
         if (e.target && e.target.tagName === 'VIDEO' && !adRe.test(document.body ? document.body.innerText : '')) apDone = true;
       }, true);
       function fire(el){
-        ['touchstart','touchend','mousedown','mouseup','click'].forEach(function(t){
-          try { el.dispatchEvent(new MouseEvent(t, {bubbles:true, cancelable:true, view:window})); } catch(e){}
+        ['pointerdown','touchstart','mousedown','pointerup','touchend','mouseup','click'].forEach(function(t){
+          try {
+            var ev = (t.indexOf('pointer') === 0 && window.PointerEvent)
+              ? new PointerEvent(t, {bubbles:true, cancelable:true, view:window, pointerType:'touch', isPrimary:true})
+              : new MouseEvent(t, {bubbles:true, cancelable:true, view:window});
+            el.dispatchEvent(ev);
+          } catch(e){}
         });
+        try { if (el.click) el.click(); } catch(e){}
       }
+      var apPts = [[0.5, 0.5], [0.06, 0.93], [0.5, 0.5], [0.04, 0.9], [0.5, 0.45], [0.5, 0.55]], apN = 0;
       function autoplay(inAd){
         if (!apActive() || inAd) return;
         var vs = document.querySelectorAll('video'), playing = false;
@@ -245,11 +252,13 @@ enum AdBlock {
           var bs = document.querySelectorAll(playSel);
           for (var m = 0; m < bs.length; m++) { if (visible(bs[m])) { fire(bs[m]); apClick = now; return; } }
         }
-        // Khong tim thay nut: bam vao giua man hinh (nhieu player bam vao khung la phat)
-        if (vs.length && now - apCenter > 3000 && now - apT0 > 1500) {
+        // Khong thay nut: bam vao giua man hinh, roi goc duoi ben trai (nut play tren thanh dieu khien)
+        // Video co the chua ton tai (player chi tao the video sau khi bam), nen khong can co <video>
+        if (window.innerWidth > 200 && window.innerHeight > 120 && now - apCenter > 2500 && now - apT0 > 1500 && apN < apPts.length * 2) {
           apCenter = now;
-          var el = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
-          if (el) fire(el);
+          var pt = apPts[apN % apPts.length]; apN++;
+          var el = document.elementFromPoint(window.innerWidth * pt[0], window.innerHeight * pt[1]);
+          if (el && el.tagName !== 'IFRAME' && el.tagName !== 'HTML' && el.tagName !== 'BODY') fire(el);
         }
       }
       function tick(){
