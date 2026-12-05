@@ -431,7 +431,6 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             hosts.append(s)
         }
     }
-    }
     @objc private func openSafari() { UIApplication.shared.open(url) }
 
     // Khong cho mo cua so/tab quang cao moi
