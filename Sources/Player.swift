@@ -207,10 +207,27 @@ enum AdBlock {
       var adRe = /(Quảng cáo còn|Quang cao con|Advertisement|Ad\\s*[:\\d])/i;
       var skipRe = /^\\s*(bỏ qua|bo qua|skip|skip ad|skip ads|bỏ qua quảng cáo)\\s*$/i;
       function visible(el){ var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
+      // Tu dong phat phim (toi da 20 giay dau sau khi mo trang), khong ep phat lai neu nguoi dung tam dung
+      var apT0 = Date.now(), apDone = false, apClick = 0;
+      var playSel = '.jw-icon-display,.vjs-big-play-button,.plyr__control--overlaid,.play-btn,.btn-play,.fp-play,.jw-display-icon-container,[aria-label="Play"],[aria-label="Phát"],[title="Play"]';
+      function autoplay(inAd){
+        if (apDone || inAd || Date.now() - apT0 > 20000) return;
+        var vs = document.querySelectorAll('video'), playing = false;
+        for (var k = 0; k < vs.length; k++) { if (!vs[k].paused && vs[k].currentTime > 0) playing = true; }
+        if (playing) { apDone = true; return; }
+        for (var k2 = 0; k2 < vs.length; k2++) {
+          try { var pr = vs[k2].play(); if (pr && pr.catch) pr.catch(function(){}); } catch(e){}
+        }
+        if (vs.length && Date.now() - apClick > 2000) {
+          var bs = document.querySelectorAll(playSel);
+          for (var m = 0; m < bs.length; m++) { if (visible(bs[m])) { try { bs[m].click(); } catch(e){} apClick = Date.now(); break; } }
+        }
+      }
       function tick(){
         var body = document.body; if (!body) return;
         var txt = body.innerText || '';
         var inAd = adRe.test(txt);
+        autoplay(inAd);
         var els = body.querySelectorAll('button,a,div,span');
         for (var i = 0; i < els.length; i++) {
           var el = els[i];
@@ -295,6 +312,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         ucc.addUserScript(WKUserScript(source: AdBlock.js, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
+        if #available(iOS 10.0, *) { cfg.mediaTypesRequiringUserActionForPlayback = [] }
         cfg.userContentController = ucc
         web = WKWebView(frame: view.bounds, configuration: cfg)
         web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
