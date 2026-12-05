@@ -195,9 +195,7 @@ enum AdBlock {
         "highperformanceformat.com", "effectivegatecpm.com", "profitablecpmrate.com",
         "onclickads.net", "clickadu.com", "hilltopads.net", "adcash.com", "admaven.com",
         "a-ads.com", "adnxs.com", "taboola.com", "outbrain.com", "mgid.com", "revcontent.com",
-        "adskeeper.com", "monetag.com", "tsyndicate.com", "bidgear.com", "acscdn.com",
-        // Video quang cao pre-roll cua trang embed duoc dat tren GitHub raw (xem log Hosts). Xoa dong nay neu phim khong tai duoc.
-        "raw.githubusercontent.com"
+        "adskeeper.com", "monetag.com", "tsyndicate.com", "bidgear.com", "acscdn.com"
     ]
 
     static let js = """
@@ -210,7 +208,7 @@ enum AdBlock {
 
       // Tu dong bo qua quang cao video (pre-roll) cua player embed
       var adRe = /(Quảng cáo còn|Quang cao con|Advertisement|Ad\\s*[:\\d])/i;
-      var skipRe = /^\\s*(bỏ qua|bo qua|skip|skip ad|skip ads|bỏ qua quảng cáo)\\s*$/i;
+      var skipRe = /^\\s*(bỏ qua|bo qua|skip|skip ad|skip ads|bỏ qua quảng cáo|đóng thông báo|dong thong bao)\\s*$/i;
       function visible(el){ var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
       // Tu dong phat phim (toi da 20 giay dau sau khi mo trang), khong ep phat lai neu nguoi dung tam dung
       var apT0 = Date.now(), apDone = false, apClick = 0;
