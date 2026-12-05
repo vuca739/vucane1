@@ -229,6 +229,45 @@ enum AdBlock {
         }
       }
 
+      // Nhan lenh phat tu app (qua postMessage, mang theo trang thai "nguoi dung thao tac") -> goi play()
+      var playedSent = false;
+      function gesturePlay(){
+        try {
+          var v = document.querySelector('video');
+          if (v && !v.paused && isFinite(v.duration) && v.duration > 240) {
+            if (!playedSent) { playedSent = true; window.webkit.messageHandlers.played.postMessage('played'); }
+            return;
+          }
+          var j = window.jwplayer && window.jwplayer();
+          var st = (j && j.getState) ? j.getState() : '';
+          if (j && (st === 'paused' || st === 'idle')) { j.play(true); }
+          if (v && v.paused) { var pr = v.play(); if (pr && pr.catch) pr.catch(function(e){ window.__perr = 'gp:' + (e && e.name); }); }
+        } catch(e){}
+      }
+      window.addEventListener('message', function(e){ if (e.data === '__plplay') gesturePlay(); });
+
+      // Bang "khong tai duoc quang cao": an ngay khi vua xuat hien (truoc khi ve len man hinh) de khong bi nhay
+      function hideGuard(){
+        var g = document.getElementById('stream-guard-message');
+        if (!g) return false;
+        var box = g, n = 0;
+        while (box.parentElement && n < 8) {
+          var cs = window.getComputedStyle(box.parentElement);
+          box = box.parentElement; n++;
+          var r = box.getBoundingClientRect();
+          if ((cs.position === 'fixed' || cs.position === 'absolute') && r.width >= window.innerWidth * 0.8 && r.height >= window.innerHeight * 0.8) break;
+        }
+        if (box !== document.body && box !== document.documentElement) box.style.setProperty('display', 'none', 'important');
+        return true;
+      }
+      try {
+        var st0 = document.createElement('style');
+        st0.textContent = '#stream-guard-message{display:none!important}*:has(>#stream-guard-message){display:none!important}';
+        (document.head || document.documentElement).appendChild(st0);
+        new MutationObserver(function(){ if (hideGuard()) apT0 = Date.now(); })
+          .observe(document.documentElement, {childList: true, subtree: true});
+      } catch(e){}
+
       // JW Player: dieu khien bang API cua no (phat, bo qua quang cao, bao het tap)
       var jwT = 0, jwReg = false;
       function postMsg(name, v){ try { window.webkit.messageHandlers[name].postMessage(v); } catch(e){} }
@@ -368,7 +407,6 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var hosts: [String] = []
     var onNext: (() -> Void)?
     private var endedHandled = false
-    private var playerFrame: WKFrameInfo?
     private var apTimer: Timer?
     private var apTicks = 0
     private var gpLast = ""
@@ -387,6 +425,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         let ucc = WKUserContentController()
         ucc.add(self, name: "hosts")
         ucc.add(self, name: "ended")
+        ucc.add(self, name: "played")
         ucc.addUserScript(WKUserScript(source: AdBlock.js, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
@@ -424,39 +463,21 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         removeHandlers()
         dismiss(animated: true)
     }
-    // evaluateJavaScript cua iOS duoc tinh la "thao tac nguoi dung" nen video.play() / jwplayer().play() khong bi chan tu dong phat
-    private static let gestureJS = """
-    (function(){
-      try {
-        if (window.__gpDone) return 'done';
-        var v = document.querySelector('video');
-        var j = (window.jwplayer && window.jwplayer());
-        var st = (j && j.getState) ? j.getState() : '';
-        if (v && !v.paused && isFinite(v.duration) && v.duration > 240) { window.__gpDone = true; return 'playing'; }
-        if (j && (st === 'paused' || st === 'idle')) { j.play(true); }
-        if (v && v.paused) { var p = v.play(); if (p && p.catch) p.catch(function(e){ window.__perr = 'gp:' + (e && e.name); }); }
-        return 'st=' + st + ' paused=' + (v ? v.paused : 'novideo') + ' err=' + (window.__perr || '');
-      } catch(e) { return 'err ' + e; }
-    })();
-    """
+    // evaluateJavaScript cua iOS duoc tinh la "thao tac nguoi dung"; ta gui lenh phat sang iframe bang postMessage
+    // (WebKit chuyen tiep trang thai thao tac nguoi dung qua postMessage), script ben trong iframe se goi play().
+    private static let relayJS = "(function(){var f=document.querySelectorAll('iframe');for(var i=0;i<f.length;i++){try{f[i].contentWindow.postMessage('__plplay','*');}catch(e){}}return f.length;})();"
 
     private func autoPlayTick() {
         apTicks += 1
-        if apTicks > 60 || gpLast == "done" || gpLast == "playing" { apTimer?.invalidate(); apTimer = nil; return }
-        let cb: (Any?) -> Void = { [weak self] v in self?.gpLast = "\(v ?? "nil")" }
-        if #available(iOS 14.0, *), let f = playerFrame {
-            web.evaluateJavaScript(WebViewController.gestureJS, in: f, in: .page) { r in
-                if case .success(let v) = r { cb(v) } else { cb("fail") }
-            }
-        } else {
-            web.evaluateJavaScript(WebViewController.gestureJS) { v, _ in cb(v) }
-        }
+        if apTicks > 60 { apTimer?.invalidate(); apTimer = nil; return }
+        web.evaluateJavaScript(WebViewController.relayJS) { [weak self] v, _ in self?.gpLast = "iframes=\(v ?? "nil")" }
     }
 
     private func removeHandlers() {
         apTimer?.invalidate(); apTimer = nil
         web.configuration.userContentController.removeScriptMessageHandler(forName: "hosts")
         web.configuration.userContentController.removeScriptMessageHandler(forName: "ended")
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "played")
     }
     @objc private func nextTapped() {
         removeHandlers()
@@ -464,7 +485,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         dismiss(animated: false) { cb?() }
     }
     @objc private func showHosts() {
-        let text = hosts.joined(separator: "\n") + "\n[gp] " + gpLast + (playerFrame == nil ? " (no frame)" : "")
+        let text = hosts.joined(separator: "\n") + "\n[gp] " + gpLast
         UIPasteboard.general.string = text
         let ac = UIAlertController(title: "Các host đã tải (đã copy)", message: text.isEmpty ? "(chưa có)" : text, preferredStyle: .alert)
         ac.addAction(UIAlertAction(title: "OK", style: .default))
@@ -472,7 +493,9 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
         guard let s = m.body as? String else { return }
-        if m.name == "ended" {
+        if m.name == "played" {
+            apTimer?.invalidate(); apTimer = nil
+        } else if m.name == "ended" {
             // Het tap: tu mo tap ke tiep (neu con)
             if endedHandled || onNext == nil { return }
             endedHandled = true
@@ -493,9 +516,6 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let target = navigationAction.targetFrame else { decisionHandler(.cancel); return }
-        if !target.isMainFrame, playerFrame == nil, let s = navigationAction.request.url?.scheme, s.hasPrefix("http") {
-            playerFrame = navigationAction.targetFrame
-        }
         if target.isMainFrame {
             let host = navigationAction.request.url?.host ?? ""
             let scheme = navigationAction.request.url?.scheme ?? ""
