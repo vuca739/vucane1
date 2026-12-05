@@ -196,7 +196,7 @@ enum AdBlock {
         "onclickads.net", "clickadu.com", "hilltopads.net", "adcash.com", "admaven.com",
         "a-ads.com", "adnxs.com", "taboola.com", "outbrain.com", "mgid.com", "revcontent.com",
         "adskeeper.com", "monetag.com", "tsyndicate.com", "bidgear.com", "acscdn.com",
-        // Video quang cao pre-roll cua trang embed (nam tren GitHub raw). Trang se hien thong bao "khong tai duoc quang cao" -> app tu dong dong thong bao.
+        // Video quang cao pre-roll cua trang embed (nam tren GitHub raw); trang hien thong bao chan quang cao -> app tu an
         "raw.githubusercontent.com"
     ]
 
@@ -221,7 +221,7 @@ enum AdBlock {
         for (var k = 0; k < vs.length; k++) { if (!vs[k].paused && vs[k].currentTime > 0) playing = true; }
         if (playing) { apDone = true; return; }
         for (var k2 = 0; k2 < vs.length; k2++) {
-          try { var pr = vs[k2].play(); if (pr && pr.catch) pr.catch(function(){}); } catch(e){}
+          try { var pr = vs[k2].play(); if (pr && pr.catch) pr.catch(function(er){ window.__perr = String(er && er.name || er); }); } catch(e){ window.__perr = 'throw ' + e; }
         }
         if (vs.length && Date.now() - apClick > 2000) {
           var bs = document.querySelectorAll(playSel);
@@ -239,7 +239,7 @@ enum AdBlock {
           if (!window.jwplayer) return;
           var jw = window.jwplayer();
           if (!jw || !jw.getState) return;
-          if (!jwReg && jw.on) { jwReg = true; jw.on('complete', function(){ sendEnded(); }); }
+          if (!jwReg && jw.on) { jwReg = true; jw.on('complete', function(){ sendEnded(); }); try { jw.on('playAttemptFailed', function(e){ window.__perr = 'jwfail:' + (e && (e.reason || e.error && e.error.message) || ''); }); jw.on('error', function(e){ window.__perr = 'jwerr:' + (e && e.message || ''); }); } catch(e2){} }
           var st = jw.getState();
           if (inAd && jw.skipAd) { try { jw.skipAd(); } catch(e){} }
           if (Date.now() - apT0 < 30000 && (st === 'idle' || st === 'paused') && Date.now() - jwT > 1500) {
@@ -267,7 +267,7 @@ enum AdBlock {
           var info = {f: location.href.slice(0, 90), w: window.innerWidth, h: window.innerHeight,
                       jw: typeof window.jwplayer, v: document.querySelectorAll('video').length,
                       fr: document.querySelectorAll('iframe').length};
-          try { var j = window.jwplayer(); info.st = j.getState ? j.getState() : 'noapi'; } catch(e){ info.st = 'err'; }
+          try { var j = window.jwplayer(); info.st = j.getState ? j.getState() : 'noapi'; info.perr = window.__perr || ''; } catch(e){ info.st = 'err'; }
           var el = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
           if (el) { var cn = (el.className && el.className.baseVal !== undefined) ? el.className.baseVal : el.className;
                     info.el = el.tagName + '#' + el.id + '.' + cn + ' ' + (el.outerHTML || '').slice(0, 140); }
@@ -296,7 +296,6 @@ enum AdBlock {
           }
           if (box !== document.body && box !== document.documentElement) box.style.setProperty('display', 'none', 'important');
           apT0 = Date.now();
-          try { var jw0 = window.jwplayer(); if (jw0 && jw0.play) jw0.play(true); } catch(e){}
         }
         autoplay(inAd);
         jwTick(inAd);
@@ -369,6 +368,10 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var hosts: [String] = []
     var onNext: (() -> Void)?
     private var endedHandled = false
+    private var playerFrame: WKFrameInfo?
+    private var apTimer: Timer?
+    private var apTicks = 0
+    private var gpLast = ""
     private let url: URL
     private var web: WKWebView!
 
@@ -405,6 +408,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         }
         navigationItem.rightBarButtonItems = right
 
+        apTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] t in if let s = self { s.autoPlayTick() } else { t.invalidate() } }
         let html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>"
             + "<body style='margin:0;background:#000'><iframe src=\"\(url.absoluteString)\" "
             + "style='position:absolute;top:0;left:0;width:100%;height:100%;border:0' "
@@ -420,7 +424,37 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         removeHandlers()
         dismiss(animated: true)
     }
+    // evaluateJavaScript cua iOS duoc tinh la "thao tac nguoi dung" nen video.play() / jwplayer().play() khong bi chan tu dong phat
+    private static let gestureJS = """
+    (function(){
+      try {
+        if (window.__gpDone) return 'done';
+        var v = document.querySelector('video');
+        var j = (window.jwplayer && window.jwplayer());
+        var st = (j && j.getState) ? j.getState() : '';
+        if (v && !v.paused && isFinite(v.duration) && v.duration > 240) { window.__gpDone = true; return 'playing'; }
+        if (j && (st === 'paused' || st === 'idle')) { j.play(true); }
+        if (v && v.paused) { var p = v.play(); if (p && p.catch) p.catch(function(e){ window.__perr = 'gp:' + (e && e.name); }); }
+        return 'st=' + st + ' paused=' + (v ? v.paused : 'novideo') + ' err=' + (window.__perr || '');
+      } catch(e) { return 'err ' + e; }
+    })();
+    """
+
+    private func autoPlayTick() {
+        apTicks += 1
+        if apTicks > 60 || gpLast == "done" || gpLast == "playing" { apTimer?.invalidate(); apTimer = nil; return }
+        let cb: (Any?) -> Void = { [weak self] v in self?.gpLast = "\(v ?? "nil")" }
+        if #available(iOS 14.0, *), let f = playerFrame {
+            web.evaluateJavaScript(WebViewController.gestureJS, in: f, in: .page) { r in
+                if case .success(let v) = r { cb(v) } else { cb("fail") }
+            }
+        } else {
+            web.evaluateJavaScript(WebViewController.gestureJS) { v, _ in cb(v) }
+        }
+    }
+
     private func removeHandlers() {
+        apTimer?.invalidate(); apTimer = nil
         web.configuration.userContentController.removeScriptMessageHandler(forName: "hosts")
         web.configuration.userContentController.removeScriptMessageHandler(forName: "ended")
     }
@@ -430,7 +464,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         dismiss(animated: false) { cb?() }
     }
     @objc private func showHosts() {
-        let text = hosts.joined(separator: "\n")
+        let text = hosts.joined(separator: "\n") + "\n[gp] " + gpLast + (playerFrame == nil ? " (no frame)" : "")
         UIPasteboard.general.string = text
         let ac = UIAlertController(title: "Các host đã tải (đã copy)", message: text.isEmpty ? "(chưa có)" : text, preferredStyle: .alert)
         ac.addAction(UIAlertAction(title: "OK", style: .default))
@@ -459,6 +493,9 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let target = navigationAction.targetFrame else { decisionHandler(.cancel); return }
+        if !target.isMainFrame, playerFrame == nil, let s = navigationAction.request.url?.scheme, s.hasPrefix("http") {
+            playerFrame = navigationAction.targetFrame
+        }
         if target.isMainFrame {
             let host = navigationAction.request.url?.host ?? ""
             let scheme = navigationAction.request.url?.scheme ?? ""
