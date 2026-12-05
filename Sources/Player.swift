@@ -28,10 +28,20 @@ final class EpisodePlayer: NSObject {
     private var endObs: NSObjectProtocol?
     private var token = 0
     private var onPlay: ((Episode) -> Void)?
+    private var resumeFn: ((Episode) -> Double)?
+    private var onPosition: ((Episode, Double, Double) -> Void)?
+    private var pendingResume: Double = 0
+    private var timeObs: Any?
+    private weak var timeObsPlayer: AVPlayer?
 
     private var hasNext: Bool { index + 1 < episodes.count }
 
-    func start(_ eps: [Episode], index: Int, from host: UIViewController, onPlay: ((Episode) -> Void)? = nil) {
+    func start(_ eps: [Episode], index: Int, from host: UIViewController,
+               resume: ((Episode) -> Double)? = nil,
+               onPlay: ((Episode) -> Void)? = nil,
+               onPosition: ((Episode, Double, Double) -> Void)? = nil) {
+        self.resumeFn = resume
+        self.onPosition = onPosition
         self.onPlay = onPlay
         episodes = eps
         self.index = index
@@ -53,6 +63,7 @@ final class EpisodePlayer: NSObject {
         token += 1
         let t = token
         let ep = episodes[index]
+        pendingResume = resumeFn?(ep) ?? 0   // doc vi tri cu truoc khi onPlay ghi de
         onPlay?(ep)
         resolve(ep) { [weak self] r in
             guard let self = self, t == self.token else { return }
@@ -90,19 +101,38 @@ final class EpisodePlayer: NSObject {
         endObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             self?.next()
         }
+        let epNow = episodes[index]
+        if pendingResume > 0 {
+            item.seek(to: CMTime(seconds: pendingResume, preferredTimescale: 600), completionHandler: nil)
+        }
         if let a = avc, a.presentingViewController != nil {
             a.player?.replaceCurrentItem(with: item)
             a.player?.play()
+            if let pl = a.player { observePosition(pl, epNow) }
         } else {
             let a = AVPlayerViewController()
             a.player = AVPlayer(playerItem: item)
             a.modalPresentationStyle = .fullScreen
             avc = a
+            if let pl = a.player { observePosition(pl, epNow) }
             addNextButton(to: a)
             let start = { host.present(a, animated: true) { a.player?.play() } }
             if host.presentedViewController != nil { host.dismiss(animated: false, completion: start) } else { start() }
         }
         updateButton()
+    }
+
+    // Luu vi tri dang xem moi 5 giay
+    private func observePosition(_ pl: AVPlayer, _ ep: Episode) {
+        if let o = timeObs, let old = timeObsPlayer { old.removeTimeObserver(o) }
+        timeObs = nil
+        timeObsPlayer = pl
+        timeObs = pl.addPeriodicTimeObserver(forInterval: CMTime(seconds: 5, preferredTimescale: 600), queue: .main) { [weak self, weak pl] t in
+            guard let self = self, let pl = pl else { return }
+            let cur = t.seconds
+            let dur = pl.currentItem?.duration.seconds ?? 0
+            if cur > 1, dur.isFinite, dur > 0 { self.onPosition?(ep, cur, dur) }
+        }
     }
 
     private func addNextButton(to a: AVPlayerViewController) {
@@ -135,7 +165,10 @@ final class EpisodePlayer: NSObject {
     private func showWeb(_ urlString: String) {
         guard let host = host else { return }
         let cb: (() -> Void)? = hasNext ? { [weak self] in self?.next() } : nil
-        let open = { openWeb(urlString, from: host, onNext: cb) }
+        let ep = episodes[index]
+        let r = pendingResume
+        let posCb: (Double, Double) -> Void = { [weak self] cur, dur in self?.onPosition?(ep, cur, dur) }
+        let open = { openWeb(urlString, from: host, onNext: cb, resume: r, onPosition: posCb) }
         if host.presentedViewController != nil { host.dismiss(animated: false, completion: open) } else { open() }
     }
 
@@ -176,10 +209,13 @@ enum EmbedResolver {
     }
 }
 
-func openWeb(_ urlString: String, from vc: UIViewController, onNext: (() -> Void)? = nil) {
+func openWeb(_ urlString: String, from vc: UIViewController, onNext: (() -> Void)? = nil,
+             resume: Double = 0, onPosition: ((Double, Double) -> Void)? = nil) {
     guard let url = URL(string: urlString) else { return }
     let w = WebViewController(url: url)
     w.onNext = onNext
+    w.resumeAt = resume
+    w.onPosition = onPosition
     let n = UINavigationController(rootViewController: w)
     n.modalPresentationStyle = .fullScreen
     vc.present(n, animated: true)
@@ -292,6 +328,28 @@ enum AdBlock {
         var v = e.target;
         if (v && v.tagName === 'VIDEO' && isFinite(v.duration) && v.duration > 240) sendEnded();
       }, true);
+      // Xem tiep: tua toi vi tri da luu (1 lan); bao vi tri hien tai ve app moi 5 giay
+      var resumed = false, lastPos = 0;
+      function mainVideo(){
+        var vs = document.querySelectorAll('video');
+        for (var q = 0; q < vs.length; q++) { if (isFinite(vs[q].duration) && vs[q].duration > 240) return vs[q]; }
+        return null;
+      }
+      function resumeAndReport(){
+        var v = mainVideo();
+        if (!v) return;
+        if (!resumed && window.__resumeAt > 10 && v.readyState >= 1) {
+          resumed = true;
+          if (window.__resumeAt < v.duration - 30) {
+            try { var jw = window.jwplayer && window.jwplayer(); if (jw && jw.seek) jw.seek(window.__resumeAt); else v.currentTime = window.__resumeAt; } catch(e){}
+          }
+          return;
+        }
+        if (resumed || !(window.__resumeAt > 10)) {
+          var now = Date.now();
+          if (v.currentTime > 1 && now - lastPos > 5000) { lastPos = now; postMsg('pos', Math.floor(v.currentTime) + ',' + Math.floor(v.duration)); }
+        }
+      }
       function endPoll(){
         var vs = document.querySelectorAll('video');
         for (var q = 0; q < vs.length; q++) {
@@ -339,6 +397,7 @@ enum AdBlock {
         autoplay(inAd);
         jwTick(inAd);
         endPoll();
+        resumeAndReport();
         var els = body.querySelectorAll('button,a,div,span');
         for (var i = 0; i < els.length; i++) {
           var el = els[i];
@@ -407,6 +466,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var hosts: [String] = []
     var onNext: (() -> Void)?
     private var endedHandled = false
+    var resumeAt: Double = 0
+    var onPosition: ((Double, Double) -> Void)?
     private var apTimer: Timer?
     private var apTicks = 0
     private var gpLast = ""
@@ -426,6 +487,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         ucc.add(self, name: "hosts")
         ucc.add(self, name: "ended")
         ucc.add(self, name: "played")
+        ucc.add(self, name: "pos")
+        ucc.addUserScript(WKUserScript(source: "window.__resumeAt = \(resumeAt);", injectionTime: .atDocumentStart, forMainFrameOnly: false))
         ucc.addUserScript(WKUserScript(source: AdBlock.js, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
@@ -439,9 +502,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         web.uiDelegate = self
         view.addSubview(web)
         navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(close))
-        var right = [
-            UIBarButtonItem(title: "Mở bằng Safari", style: .plain, target: self, action: #selector(openSafari)),
-            UIBarButtonItem(title: "Hosts", style: .plain, target: self, action: #selector(showHosts))]
+        var right = [UIBarButtonItem(title: "Hosts", style: .plain, target: self, action: #selector(showHosts))]
         if onNext != nil {
             right.insert(UIBarButtonItem(title: "Tập sau ▶", style: .plain, target: self, action: #selector(nextTapped)), at: 0)
         }
@@ -478,6 +539,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         web.configuration.userContentController.removeScriptMessageHandler(forName: "hosts")
         web.configuration.userContentController.removeScriptMessageHandler(forName: "ended")
         web.configuration.userContentController.removeScriptMessageHandler(forName: "played")
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "pos")
     }
     @objc private func nextTapped() {
         removeHandlers()
@@ -493,7 +555,10 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
         guard let s = m.body as? String else { return }
-        if m.name == "played" {
+        if m.name == "pos" {
+            let parts = s.split(separator: ",")
+            if parts.count == 2, let cur = Double(parts[0]), let dur = Double(parts[1]) { onPosition?(cur, dur) }
+        } else if m.name == "played" {
             apTimer?.invalidate(); apTimer = nil
         } else if m.name == "ended" {
             // Het tap: tu mo tap ke tiep (neu con)
@@ -504,7 +569,6 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             hosts.append(s)
         }
     }
-    @objc private func openSafari() { UIApplication.shared.open(url) }
 
     // Khong cho mo cua so/tab quang cao moi
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,

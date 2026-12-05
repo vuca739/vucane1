@@ -100,11 +100,14 @@ final class DetailViewController: UITableViewController {
         let list = episodes
         let i = list.firstIndex { $0.name == ep.name && $0.m3u8 == ep.m3u8 && $0.embed == ep.embed } ?? 0
         let server = serverIndex
-        EpisodePlayer.shared.start(list, index: i, from: self) { [weak self] e in
-            guard let self = self else { return }
-            Library.setProgress(self.slug, server: server, ep: e.name)
-            Library.addHistory(d.film)
-            self.tableView.reloadData()
-        }
+        let slug = self.slug
+        EpisodePlayer.shared.start(list, index: i, from: self,
+            resume: { e in Library.position(slug, ep: e.name) },
+            onPlay: { [weak self] e in
+                Library.setProgress(slug, server: server, ep: e.name)
+                Library.addHistory(d.film)
+                self?.tableView.reloadData()
+            },
+            onPosition: { e, cur, dur in Library.setPosition(slug, ep: e.name, pos: cur, dur: dur) })
     }
 }

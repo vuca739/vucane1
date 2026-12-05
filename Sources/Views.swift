@@ -26,6 +26,8 @@ final class PosterCell: UICollectionViewCell {
         watched.textColor = .white
         watched.backgroundColor = UIColor(white: 0, alpha: 0.7)
         watched.textAlignment = .center
+        watched.adjustsFontSizeToFitWidth = true
+        watched.minimumScaleFactor = 0.6
         watched.layer.cornerRadius = 4
         watched.clipsToBounds = true
         for v in [img, title, badge, watched] as [UIView] {
@@ -56,7 +58,9 @@ final class PosterCell: UICollectionViewCell {
         badge.text = f.badge.isEmpty ? nil : " \(f.badge) "
         badge.isHidden = f.badge.isEmpty
         if let p = Library.progress(f.slug) {
-            watched.text = "Đã xem: " + (Int(p.ep) != nil ? "Tập \(p.ep)" : p.ep)
+            var t = Int(p.ep) != nil ? "Tập \(p.ep)" : p.ep
+            if p.pos > 0 { t += " · " + formatTime(p.pos) }
+            watched.text = t
             watched.isHidden = false
         } else {
             watched.isHidden = true

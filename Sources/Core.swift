@@ -16,6 +16,12 @@ extension Notification.Name {
     static let settingsUpdated = Notification.Name("settingsUpdated")
 }
 
+func formatTime(_ sec: Double) -> String {
+    let s = max(0, Int(sec))
+    let h = s / 3600, m = (s % 3600) / 60, r = s % 60
+    return h > 0 ? String(format: "%d:%02d:%02d", h, m, r) : String(format: "%d:%02d", m, r)
+}
+
 // MARK: - Settings
 enum Settings {
     static let defaultAPI = "https://phim.nguonc.com/api"
@@ -238,16 +244,35 @@ enum Library {
         save(list, "fav")
         return true
     }
-    // Tap da xem gan nhat cua tung phim: slug -> (server, ten tap)
+    // Tap da xem gan nhat cua tung phim: slug -> (server, ten tap, vi tri giay)
     static func setProgress(_ slug: String, server: Int, ep: String) {
         var d = UserDefaults.standard.dictionary(forKey: "prog") as? [String: [String: String]] ?? [:]
-        d[slug] = ["server": String(server), "ep": ep]
+        let old = d[slug]
+        let same = old?["ep"] == ep
+        d[slug] = ["server": String(server), "ep": ep,
+                   "pos": same ? (old?["pos"] ?? "0") : "0",
+                   "dur": same ? (old?["dur"] ?? "0") : "0"]
         UserDefaults.standard.set(d, forKey: "prog")
     }
-    static func progress(_ slug: String) -> (server: Int, ep: String)? {
+    static func setPosition(_ slug: String, ep: String, pos: Double, dur: Double) {
+        var d = UserDefaults.standard.dictionary(forKey: "prog") as? [String: [String: String]] ?? [:]
+        guard var e = d[slug], e["ep"] == ep, pos.isFinite, dur.isFinite else { return }
+        e["pos"] = String(Int(pos))
+        e["dur"] = String(Int(dur))
+        d[slug] = e
+        UserDefaults.standard.set(d, forKey: "prog")
+    }
+    /// Vi tri (giay) de xem tiep trong tap `ep`; 0 neu chua xem / gan het tap
+    static func position(_ slug: String, ep: String) -> Double {
+        let d = UserDefaults.standard.dictionary(forKey: "prog") as? [String: [String: String]] ?? [:]
+        guard let e = d[slug], e["ep"] == ep, let p = Double(e["pos"] ?? "") else { return 0 }
+        let du = Double(e["dur"] ?? "") ?? 0
+        return (p > 10 && (du <= 0 || p < du - 30)) ? p : 0
+    }
+    static func progress(_ slug: String) -> (server: Int, ep: String, pos: Double)? {
         let d = UserDefaults.standard.dictionary(forKey: "prog") as? [String: [String: String]] ?? [:]
         guard let p = d[slug], let ep = p["ep"], !ep.isEmpty else { return nil }
-        return (Int(p["server"] ?? "0") ?? 0, ep)
+        return (Int(p["server"] ?? "0") ?? 0, ep, position(slug, ep: ep))
     }
     // MARK: Xuat / nhap du lieu ca nhan (yeu thich, lich su, tien trinh xem)
     static func exportData() -> Data? {
