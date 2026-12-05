@@ -106,15 +106,24 @@ enum AdBlock {
           var t = (el.innerText || el.textContent || '');
           if (t.length < 40 && (skipRe.test(t) || /Bỏ qua/i.test(t) && !/sau\\s*\\d/i.test(t)) && visible(el)) { try { el.click(); } catch(e){} }
         }
-        if (inAd) {
-          var vs = document.querySelectorAll('video');
-          for (var j = 0; j < vs.length; j++) {
-            var v = vs[j];
-            try {
-              v.muted = true; v.playbackRate = 16;
-              if (isFinite(v.duration) && v.duration > 0 && v.duration < 400) v.currentTime = v.duration;
-            } catch(e){}
-          }
+        var vs = document.querySelectorAll('video');
+        for (var j = 0; j < vs.length; j++) {
+          var v = vs[j];
+          try {
+            if (inAd) {
+              if (!v.__adT) v.__adT = Date.now();
+              if (Date.now() - v.__adT < 3000) {
+                // toi da 3 giay: tat tieng, tua nhanh, nhay toi cuoi quang cao
+                v.__sped = true; v.muted = true; v.playbackRate = 16;
+                if (isFinite(v.duration) && v.duration > 0 && v.duration < 400) v.currentTime = v.duration;
+              } else if (v.__sped) {
+                v.__sped = false; v.playbackRate = 1; v.muted = false;
+              }
+            } else {
+              v.__adT = 0;
+              if (v.__sped) { v.__sped = false; v.playbackRate = 1; v.muted = false; }
+            }
+          } catch(e){}
         }
       }
       setInterval(tick, 300);
