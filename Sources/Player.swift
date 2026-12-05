@@ -17,8 +17,10 @@ func openWeb(_ urlString: String, from vc: UIViewController) {
     vc.present(n, animated: true)
 }
 
-final class WebViewController: UIViewController {
+final class WebViewController: UIViewController, WKNavigationDelegate {
     private let url: URL
+    private var web: WKWebView!
+
     init(url: URL) {
         self.url = url
         super.init(nibName: nil, bundle: nil)
@@ -30,11 +32,21 @@ final class WebViewController: UIViewController {
         view.backgroundColor = .black
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
-        let web = WKWebView(frame: view.bounds, configuration: cfg)
+        web = WKWebView(frame: view.bounds, configuration: cfg)
         web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        web.backgroundColor = .black
+        web.isOpaque = false
+        web.navigationDelegate = self
         view.addSubview(web)
-        web.load(URLRequest(url: url))
+        // Nhung player vao trang cha giong cach nguon embed duoc thiet ke (co Referer cua trang phim)
+        let html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>"
+            + "<body style='margin:0;background:#000'><iframe src=\"\(url.absoluteString)\" "
+            + "style='position:absolute;top:0;left:0;width:100%;height:100%;border:0' "
+            + "allowfullscreen allow='autoplay; fullscreen; encrypted-media'></iframe></body></html>"
+        web.loadHTMLString(html, baseURL: URL(string: "https://phim.nguonc.com/"))
         navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(close))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Mở bằng Safari", style: .plain, target: self, action: #selector(openSafari))
     }
     @objc private func close() { dismiss(animated: true) }
+    @objc private func openSafari() { UIApplication.shared.open(url) }
 }

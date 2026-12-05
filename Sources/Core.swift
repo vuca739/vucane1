@@ -25,9 +25,9 @@ enum Settings {
         get { d.string(forKey: "m3uURL") ?? "" }
         set { d.set(newValue, forKey: "m3uURL") }
     }
-    // iOS 12 khong doc duoc WebP -> mac dinh bat proxy doi sang JPG
+    // iOS 12 khong doc duoc WebP. Nguon hien tra PNG nen mac dinh tat; bat neu anh khong hien
     static var imageProxy: Bool {
-        get { (d.object(forKey: "imgProxy") as? Bool) ?? true }
+        get { (d.object(forKey: "imgProxy") as? Bool) ?? false }
         set { d.set(newValue, forKey: "imgProxy") }
     }
 }
@@ -177,6 +177,7 @@ final class API {
             if let v = v, !v.isEmpty { info.append("\(label): \(v)") }
         }
         if !film.original.isEmpty { info.append(film.original) }
+        add("Năm", J.str(m["year"]))
         add("Chất lượng", film.quality)
         add("Ngôn ngữ", J.str(m["language"]))
         add("Thời lượng", J.str(m["time"]))

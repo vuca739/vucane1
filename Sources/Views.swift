@@ -294,7 +294,8 @@ final class EpisodeGridCell: UITableViewCell, UICollectionViewDataSource, UIColl
     func collectionView(_ c: UICollectionView, numberOfItemsInSection s: Int) -> Int { episodes.count }
     func collectionView(_ c: UICollectionView, cellForItemAt ip: IndexPath) -> UICollectionViewCell {
         let cell = c.dequeueReusableCell(withReuseIdentifier: EpisodeCell.id, for: ip) as! EpisodeCell
-        cell.set(episodes[ip.item].name)
+        let n = episodes[ip.item].name
+        cell.set(Int(n) != nil ? "Tập \(n)" : n)
         return cell
     }
     func collectionView(_ c: UICollectionView, layout l: UICollectionViewLayout, sizeForItemAt ip: IndexPath) -> CGSize {

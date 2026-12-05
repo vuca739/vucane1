@@ -12,7 +12,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate {
     private let footers = [
         "Địa chỉ gốc của API, mặc định \(Settings.defaultAPI). Đổi ở đây nếu nguồn đổi tên miền.",
         "Dán link danh sách phát M3U/M3U8 của bạn. Kéo xuống ở tab Truyền hình để tải lại.",
-        "iOS 12 không đọc được ảnh WebP nên mặc định ảnh được đổi sang JPG qua dịch vụ wsrv.nl. Tắt nếu nguồn ảnh của bạn là JPG/PNG."
+        "Mặc định tắt vì nguồn trả ảnh PNG. iOS 12 không đọc được WebP, nếu poster không hiện thì bật mục này để đổi ảnh sang JPG qua dịch vụ wsrv.nl."
     ]
 
     override func numberOfSections(in tv: UITableView) -> Int { 3 }
