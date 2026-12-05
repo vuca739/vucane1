@@ -3,7 +3,7 @@ import UIKit
 final class SettingsViewController: UITableViewController, UITextFieldDelegate, UIDocumentPickerDelegate {
     private var fields: [Int: UITextField] = [:]
     private var editBtns: [Int: UIButton] = [:]
-    private var editing: Set<Int> = []
+    private var unlockedSections: Set<Int> = []
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -45,7 +45,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
 
     private func applyLock(_ s: Int) {
         guard let tf = fields[s] else { return }
-        let on = editing.contains(s)
+        let on = unlockedSections.contains(s)
         tf.isEnabled = on
         tf.textColor = on ? .white : .lightGray
         tf.clearButtonMode = on ? .whileEditing : .never
@@ -116,7 +116,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
 
     // MARK: Sua / Cap nhat
     @objc private func editTapped(_ b: UIButton) {
-        editing.insert(b.tag)
+        unlockedSections.insert(b.tag)
         applyLock(b.tag)
         fields[b.tag]?.becomeFirstResponder()
     }
@@ -129,7 +129,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
         else { Settings.m3uURL = v.isEmpty ? Settings.defaultM3U : v }
         tf.text = s == 0 ? Settings.apiBase : Settings.m3uURL
         tf.resignFirstResponder()
-        editing.remove(s)
+        unlockedSections.remove(s)
         applyLock(s)
         NotificationCenter.default.post(name: .settingsUpdated, object: nil)
     }
