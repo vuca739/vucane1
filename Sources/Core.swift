@@ -1,4 +1,5 @@
 import UIKit
+import ImageIO
 
 // MARK: - Theme
 extension UIColor {
@@ -343,7 +344,25 @@ enum Library {
 // MARK: - Image loader
 final class ImageLoader {
     static let shared = ImageLoader()
-    private let cache = NSCache<NSString, UIImage>()
+    private let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.totalCostLimit = 40 * 1024 * 1024   // toi da ~40MB anh da giai ma
+        return c
+    }()
+    func clearCache() { cache.removeAllObjects() }
+
+    /// Giai ma anh o kich thuoc nho (poster goc co the rat lon -> tran RAM tren iPad 2GB)
+    private static func thumbnail(_ data: Data, maxPixel: Int = 420) -> UIImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg)
+    }
 
     private func resolved(_ s: String) -> String {
         guard Settings.imageProxy else { return s }
@@ -361,8 +380,8 @@ final class ImageLoader {
         if let img = cache.object(forKey: s as NSString) { iv.image = img; return }
         guard let url = URL(string: s) else { return }
         URLSession.shared.dataTask(with: url) { [weak self, weak iv] data, _, _ in
-            guard let data = data, let img = UIImage(data: data) else { return }
-            self?.cache.setObject(img, forKey: s as NSString)
+            guard let data = data, let img = ImageLoader.thumbnail(data) ?? UIImage(data: data) else { return }
+            self?.cache.setObject(img, forKey: s as NSString, cost: Int(img.size.width * img.size.height * 4))
             DispatchQueue.main.async {
                 if iv?.accessibilityIdentifier == s { iv?.image = img }
             }

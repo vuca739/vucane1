@@ -70,11 +70,17 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     // Moi khi roi app (ve man hinh chinh, go app, thoat): ghi ban sao luu
     func applicationDidEnterBackground(_ application: UIApplication) {
         UserDefaults.standard.set("background", forKey: "lifecycleState")
+        ImageLoader.shared.clearCache()   // tra RAM de iOS khong tat app o nen
+        URLCache.shared.removeAllCachedResponses()
         guard Backup.autoEnabled else { return }
         var bg = UIBackgroundTaskIdentifier.invalid
         bg = application.beginBackgroundTask { application.endBackgroundTask(bg); bg = .invalid }
         Backup.stopAutoSave()
         Backup.saveAll(external: false) { application.endBackgroundTask(bg); bg = .invalid }
+    }
+    func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
+        ImageLoader.shared.clearCache()
+        URLCache.shared.removeAllCachedResponses()
     }
     func applicationDidBecomeActive(_ application: UIApplication) {
         UserDefaults.standard.set("active", forKey: "lifecycleState")
