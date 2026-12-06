@@ -8,6 +8,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         try? AVAudioSession.sharedInstance().setCategory(.playback)
+        let prevCrash = CrashLog.takePrevious()
+        CrashLog.install()
         let prevState = UserDefaults.standard.string(forKey: "lifecycleState")   // active / background / terminated
         UserDefaults.standard.set("active", forKey: "lifecycleState")
         let restoredFrom = Backup.restoreIfEmpty()   // cai lai app: tu nap lai tu ban sao luu
@@ -45,7 +47,14 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             }
         }
         // Chan doan: lan truoc app ket thuc the nao?
-        if prevState == "background" || prevState == "active" {
+        if let crash = prevCrash {
+            let head = crash.components(separatedBy: "\n").prefix(14).joined(separator: "\n")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                let ac = UIAlertController(title: "Lần trước app bị crash", message: head + "\n\n(đầy đủ: Tệp > Phim Legacy > PhimLegacy-crash-last.txt)", preferredStyle: .alert)
+                ac.addAction(UIAlertAction(title: "OK", style: .default))
+                (tabs.presentedViewController ?? tabs).present(ac, animated: true)
+            }
+        } else if prevState == "background" || prevState == "active" {
             let msg = prevState == "background"
                 ? "Lần trước app đang ở nền thì bị hệ thống iOS tắt (thường do thiếu RAM), nên lần này khởi động lại từ đầu."
                 : "Lần trước app đang mở thì bị tắt đột ngột (crash hoặc bị hệ thống tắt)."
