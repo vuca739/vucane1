@@ -138,7 +138,7 @@ final class FilterViewController: UITableViewController, UITextFieldDelegate {
         c.textLabel?.textColor = .white
         let cur = selection[keyPath: a.key]
         c.detailTextLabel?.text = cur?.name ?? "Tất cả"
-        c.detailTextLabel?.textColor = cur == nil ? .gray : .accent
+        c.detailTextLabel?.textColor = (cur == nil) ? UIColor.gray : UIColor.accent
         c.accessoryType = .disclosureIndicator
         return c
     }
