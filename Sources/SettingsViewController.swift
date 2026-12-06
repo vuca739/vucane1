@@ -114,7 +114,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
             c.textLabel?.textColor = .accent
             c.detailTextLabel?.textColor = .gray
             if ip.row == 2 {
-                c.detailTextLabel?.text = Backup.externalFolderName.map { "Đang dùng: " + $0 + " (bấm để đổi / quét lại)" } ?? "Chưa chọn (bấm để chọn và quét file log)"
+                c.detailTextLabel?.text = Backup.externalFolderName.map { "Đang dùng: " + $0 + " (bấm để đổi / quét lại)" } ?? "Chưa chọn (bấm, mở thư mục muốn dùng rồi bấm Lưu)"
             } else if ip.row == 3 {
                 c.detailTextLabel?.text = "Ghi ngay ra Keychain, app Tệp và thư mục đã chọn"
             }
@@ -188,8 +188,12 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
     }
 
     private func pickFolder() {
+        // Chon thu muc bang cach "Luu" file log vao do: mo thu muc muon dung roi bam nut Luu / Di chuyen o goc tren
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(Backup.fileName)
+        let data = Library.exportData() ?? Data("{}".utf8)
+        guard (try? data.write(to: tmp, options: .atomic)) != nil else { alert("Không tạo được file", nil); return }
         pickingFolder = true
-        let p = UIDocumentPickerViewController(documentTypes: ["public.folder"], in: .open)
+        let p = UIDocumentPickerViewController(url: tmp, in: .exportToService)
         p.delegate = self
         present(p, animated: true)
     }
@@ -200,14 +204,10 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
         guard let url = urls.first else { return }
         if pickingFolder {
             pickingFolder = false
-            Backup.setExternalFolder(url)
+            Backup.setExternalFile(url)
             tableView.reloadSections(IndexSet(integer: 3), with: .none)
-            if let found = Backup.newestLog(in: url) {
-                confirmImport(found.data, title: "Tìm thấy file log: " + found.name) { Backup.saveAll() }
-            } else {
-                Backup.saveAll { [weak self] in
-                    self?.alert("Chưa có file log trong thư mục này", "Đã bắt đầu sao lưu vào thư mục PhimLegacy-log bên trong thư mục bạn chọn.")
-                }
+            Backup.saveAll { [weak self] in
+                self?.alert("Đã chọn thư mục sao lưu", "Từ giờ app tự ghi file " + url.lastPathComponent + " vào thư mục này mỗi khi thoát app.\nSau khi cài lại app, dùng \"Nhập file log\" và chọn file đó để nạp lại.")
             }
             return
         }

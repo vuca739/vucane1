@@ -72,12 +72,22 @@ enum Backup {
         if stale, let nb = try? url.bookmarkData() { UserDefaults.standard.set(nb, forKey: bookmarkKey) }
         return url
     }
-    static var externalFolderName: String? { resolveFolder()?.lastPathComponent }
+    /// Nguoi dung chon thu muc bang cach "Luu" 1 file log vao do (iOS cu khong co nut chon thu muc) -> nho file do
+    static func setExternalFile(_ url: URL) { setExternalFolder(url) }
+    private static func isLogFile(_ u: URL) -> Bool { u.pathExtension.lowercased() == "json" }
+    static var externalFolderName: String? {
+        guard let u = resolveFolder() else { return nil }
+        return isLogFile(u) ? u.deletingLastPathComponent().lastPathComponent : u.lastPathComponent
+    }
 
     private static func saveExternal(_ data: Data) {
         guard let folder = resolveFolder() else { return }
         let ok = folder.startAccessingSecurityScopedResource()
         defer { if ok { folder.stopAccessingSecurityScopedResource() } }
+        if isLogFile(folder) {
+            if (try? data.write(to: folder, options: .atomic)) == nil { try? data.write(to: folder) }
+            return
+        }
         let dir = folder.lastPathComponent == folderName ? folder : folder.appendingPathComponent(folderName, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let f = dir.appendingPathComponent(fileName)
@@ -112,7 +122,12 @@ enum Backup {
         if let d = try? Data(contentsOf: documentsFile), Library.isValidLog(d), Library.importData(d, replace: true) != nil {
             return "thư mục Phim Legacy trong app Tệp"
         }
-        if let folder = resolveFolder(), let found = newestLog(in: folder), Library.importData(found.data, replace: true) != nil {
+        if let f = resolveFolder(), isLogFile(f) {
+            let ok = f.startAccessingSecurityScopedResource()
+            defer { if ok { f.stopAccessingSecurityScopedResource() } }
+            if let d = try? Data(contentsOf: f), Library.isValidLog(d), Library.importData(d, replace: true) != nil { return "thư mục sao lưu" }
+        }
+        if let folder = resolveFolder(), !isLogFile(folder), let found = newestLog(in: folder), Library.importData(found.data, replace: true) != nil {
             return "thư mục sao lưu (\(found.name))"
         }
         return nil
