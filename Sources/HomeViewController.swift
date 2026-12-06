@@ -63,6 +63,18 @@ final class HomeViewController: UITableViewController, UISearchBarDelegate {
         sv.autoresizingMask = .flexibleWidth
         sv.showsHorizontalScrollIndicator = false
         var x: CGFloat = 16
+        let fb = UIButton(type: .system)
+        fb.setTitle("⚙︎ Lọc nâng cao", for: .normal)
+        fb.setTitleColor(.black, for: .normal)
+        fb.titleLabel?.font = .systemFont(ofSize: 14, weight: .bold)
+        fb.backgroundColor = .accent
+        fb.layer.cornerRadius = 16
+        fb.contentEdgeInsets = UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
+        fb.sizeToFit()
+        fb.frame = CGRect(x: x, y: 10, width: fb.frame.width, height: 32)
+        fb.addTarget(self, action: #selector(filterTapped), for: .touchUpInside)
+        sv.addSubview(fb)
+        x += fb.frame.width + 8
         for (i, f) in filters.enumerated() {
             let b = UIButton(type: .system)
             b.setTitle(f.title + " ▾", for: .normal)
@@ -80,6 +92,17 @@ final class HomeViewController: UITableViewController, UISearchBarDelegate {
         }
         sv.contentSize = CGSize(width: x + 8, height: 52)
         return sv
+    }
+
+    @objc private func filterTapped() {
+        let vc = FilterViewController(selection: FilterViewController.last)
+        vc.onApply = { [weak self] sel in
+            FilterViewController.last = sel
+            let list = ListViewController(title: "Lọc: " + sel.summary, loaderFactory: { FilterSession.makeLoader(sel) })
+            list.emptyText = "Không có phim nào khớp bộ lọc"
+            self?.navigationController?.pushViewController(list, animated: true)
+        }
+        present(UINavigationController(rootViewController: vc), animated: true)
     }
 
     @objc private func chipTapped(_ sender: UIButton) {

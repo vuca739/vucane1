@@ -1,7 +1,7 @@
 import UIKit
 
 final class DetailViewController: UITableViewController {
-    private enum Kind { case info, servers, episodes }
+    private enum Kind { case info, resume, servers, episodes }
     private let slug: String
     private var detail: FilmDetail?
     private var serverIndex = 0
@@ -15,7 +15,11 @@ final class DetailViewController: UITableViewController {
 
     private var kinds: [Kind] {
         guard let d = detail else { return [] }
-        return d.servers.count > 1 ? [.info, .servers, .episodes] : [.info, .episodes]
+        var k: [Kind] = [.info]
+        if Library.progress(slug) != nil { k.append(.resume) }
+        if d.servers.count > 1 { k.append(.servers) }
+        k.append(.episodes)
+        return k
     }
     private var episodes: [Episode] {
         guard let d = detail, serverIndex < d.servers.count else { return [] }
@@ -50,6 +54,11 @@ final class DetailViewController: UITableViewController {
         }
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if detail != nil { tableView.reloadData() }   // cap nhat "dang xem toi dau" sau khi quay lai tu player
+    }
+
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
         coordinator.animate(alongsideTransition: nil) { _ in self.tableView.reloadData() }
@@ -75,6 +84,19 @@ final class DetailViewController: UITableViewController {
                 c?.setFav(on)
             }
             return c
+        case .resume:
+            let c = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+            c.backgroundColor = .card
+            c.selectionStyle = .default
+            if let pr = Library.progress(slug) {
+                let epName = Int(pr.ep) != nil ? "Tập \(pr.ep)" : pr.ep
+                c.textLabel?.text = "▶  Đang xem dở: " + epName + (pr.pos > 0 ? " · phút " + formatTime(pr.pos) : "")
+                c.detailTextLabel?.text = "Bấm để xem tiếp"
+            }
+            c.textLabel?.textColor = .accent
+            c.textLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
+            c.detailTextLabel?.textColor = .lightGray
+            return c
         case .servers:
             let c = tv.dequeueReusableCell(withIdentifier: ServerCell.id, for: ip) as! ServerCell
             c.configure(names: d.servers.map { $0.name }, selected: serverIndex)
@@ -92,6 +114,13 @@ final class DetailViewController: UITableViewController {
             c.onSelect = { [weak self] ep in self?.play(ep) }
             return c
         }
+    }
+
+    override func tableView(_ tv: UITableView, didSelectRowAt ip: IndexPath) {
+        tv.deselectRow(at: ip, animated: true)
+        guard kinds[ip.row] == .resume, let d = detail, let pr = Library.progress(slug), pr.server < d.servers.count else { return }
+        serverIndex = pr.server
+        if let ep = d.servers[pr.server].episodes.first(where: { $0.name == pr.ep }) { play(ep) }
     }
 
     private func play(_ ep: Episode) {

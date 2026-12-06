@@ -8,6 +8,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         try? AVAudioSession.sharedInstance().setCategory(.playback)
+        let restoredFrom = Backup.restoreIfEmpty()   // cai lai app: tu nap lai tu ban sao luu
 
         let nb = UINavigationBar.appearance()
         nb.barStyle = .black
@@ -32,8 +33,25 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         window?.backgroundColor = UIColor.bg
         window?.rootViewController = tabs
         window?.makeKeyAndVisible()
+        if let src = restoredFrom {
+            DispatchQueue.main.async {
+                let ac = UIAlertController(title: "Đã khôi phục dữ liệu",
+                                           message: "Lịch sử, yêu thích và tiến trình xem đã được nạp lại từ \(src).",
+                                           preferredStyle: .alert)
+                ac.addAction(UIAlertAction(title: "OK", style: .default))
+                tabs.present(ac, animated: true)
+            }
+        }
         return true
     }
+
+    // Moi khi roi app (ve man hinh chinh, go app, thoat): ghi ban sao luu
+    func applicationDidEnterBackground(_ application: UIApplication) {
+        var bg = UIBackgroundTaskIdentifier.invalid
+        bg = application.beginBackgroundTask { application.endBackgroundTask(bg); bg = .invalid }
+        Backup.saveAll { application.endBackgroundTask(bg); bg = .invalid }
+    }
+    func applicationWillTerminate(_ application: UIApplication) { Backup.saveAll() }
 
     private func wrap(_ vc: UIViewController, _ title: String) -> UINavigationController {
         vc.title = title

@@ -2,7 +2,9 @@ import UIKit
 
 /// Luoi poster: dung cho danh muc / the loai / tim kiem (co phan trang) va Theo doi (path = nil)
 final class ListViewController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
-    private let path: ((Int) -> String)?
+    typealias PageLoader = (Int, @escaping (PageResult?, String?) -> Void) -> Void
+    private let factory: (() -> PageLoader)?
+    private var loader: PageLoader?
     private(set) var films: [Film] = []
     private var page = 0
     private var totalPages = 1
@@ -12,7 +14,20 @@ final class ListViewController: UIViewController, UICollectionViewDataSource, UI
     var emptyText = "Không có phim"
 
     init(title: String, path: ((Int) -> String)?) {
-        self.path = path
+        if let path = path {
+            self.factory = { () -> PageLoader in
+                return { page, done in API.shared.films(path(page), done) }
+            }
+        } else {
+            self.factory = nil
+        }
+        super.init(nibName: nil, bundle: nil)
+        self.title = title
+    }
+
+    /// Nguon tuy bien (vd. loc nhieu thuoc tinh): factory duoc goi lai moi lan keo de tai lai
+    init(title: String, loaderFactory: @escaping () -> PageLoader) {
+        self.factory = loaderFactory
         super.init(nibName: nil, bundle: nil)
         self.title = title
     }
@@ -38,7 +53,8 @@ final class ListViewController: UIViewController, UICollectionViewDataSource, UI
         status.font = .systemFont(ofSize: 15)
         cv.backgroundView = status
         view.addSubview(cv)
-        if path != nil {
+        if factory != nil {
+            loader = factory?()
             let rc = UIRefreshControl()
             rc.addTarget(self, action: #selector(refresh), for: .valueChanged)
             cv.refreshControl = rc
@@ -63,6 +79,7 @@ final class ListViewController: UIViewController, UICollectionViewDataSource, UI
 
     @objc private func refresh() {
         page = 0; totalPages = 1; films = []
+        loader = factory?()
         cv.reloadData()
         cv.refreshControl?.endRefreshing()
         status.text = "Đang tải…"
@@ -70,10 +87,10 @@ final class ListViewController: UIViewController, UICollectionViewDataSource, UI
     }
 
     private func loadNext() {
-        guard let path = path, !loading, page < totalPages else { return }
+        guard let loader = loader, !loading, page < totalPages else { return }
         loading = true
         let next = page + 1
-        API.shared.films(path(next)) { [weak self] res, err in
+        loader(next) { [weak self] res, err in
             guard let self = self else { return }
             self.loading = false
             if let res = res {

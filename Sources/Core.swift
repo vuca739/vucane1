@@ -274,6 +274,17 @@ enum Library {
         guard let p = d[slug], let ep = p["ep"], !ep.isEmpty else { return nil }
         return (Int(p["server"] ?? "0") ?? 0, ep, position(slug, ep: ep))
     }
+    static var hasData: Bool {
+        let prog = UserDefaults.standard.dictionary(forKey: "prog") ?? [:]
+        return !load("fav").isEmpty || !load("hist").isEmpty || !prog.isEmpty
+    }
+    static func isValidLog(_ data: Data) -> Bool {
+        guard let parsed = try? JSONSerialization.jsonObject(with: data),
+              let obj = parsed as? [String: Any],
+              let appName = obj["app"] as? String else { return false }
+        return appName == "PhimLegacy"
+    }
+
     // MARK: Xuat / nhap du lieu ca nhan (yeu thich, lich su, tien trinh xem)
     static func exportData() -> Data? {
         let ud = UserDefaults.standard

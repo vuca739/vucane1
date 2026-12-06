@@ -16,6 +16,8 @@ targets:
       properties:
         CFBundleDisplayName: Phim Legacy
         UILaunchStoryboardName: LaunchScreen
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         CFBundleIcons:
           CFBundlePrimaryIcon:
             CFBundleIconFiles:

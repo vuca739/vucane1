@@ -1,6 +1,7 @@
 import UIKit
 
 final class SettingsViewController: UITableViewController, UITextFieldDelegate, UIDocumentPickerDelegate {
+    private var pickingFolder = false
     private var fields: [Int: UITextField] = [:]
     private var editBtns: [Int: UIButton] = [:]
     private var unlockedSections: Set<Int> = []
@@ -17,11 +18,11 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
         "Địa chỉ gốc của API, mặc định \(Settings.defaultAPI). Bấm Sửa để đổi, bấm Cập nhật để lưu và áp dụng.",
         "Mặc định: \(Settings.defaultM3U). Bấm Sửa để đổi link khác, bấm Cập nhật để lưu và tải lại danh sách.",
         "Mặc định tắt vì nguồn trả ảnh PNG. iOS 12 không đọc được WebP, nếu poster không hiện thì bật mục này để đổi ảnh sang JPG qua dịch vụ wsrv.nl.",
-        "Xuất ra file .json gồm lịch sử, yêu thích và tiến trình xem. Nhập file đó trên máy khác (hoặc sau khi cài lại app) để lấy lại."
+        "App tự sao lưu mỗi khi bạn thoát ra màn hình chính: vào Keychain, vào thư mục PhimLegacy-log trong app Tệp (Trên iPad/iPhone > Phim Legacy), và vào thư mục bạn chọn ở đây. iOS không cho app chạy lệnh khi gỡ cài đặt hay tự quét bộ nhớ, nên hãy chọn 1 thư mục (ví dụ tạo thư mục PhimLegacy-log trong Tệp): sau khi cài lại, chọn lại đúng thư mục đó là app tự quét và nạp log."
     ]
 
     override func numberOfSections(in tv: UITableView) -> Int { 4 }
-    override func tableView(_ tv: UITableView, numberOfRowsInSection s: Int) -> Int { s == 3 ? 2 : 1 }
+    override func tableView(_ tv: UITableView, numberOfRowsInSection s: Int) -> Int { s == 3 ? 4 : 1 }
     override func tableView(_ tv: UITableView, titleForHeaderInSection s: Int) -> String? { headers[s] }
     override func tableView(_ tv: UITableView, titleForFooterInSection s: Int) -> String? { footers[s] }
     override func tableView(_ tv: UITableView, willDisplayHeaderView view: UIView, forSection s: Int) {
@@ -54,7 +55,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
     }
 
     override func tableView(_ tv: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
-        let c = UITableViewCell(style: .default, reuseIdentifier: nil)
+        let c = UITableViewCell(style: ip.section == 3 ? .subtitle : .default, reuseIdentifier: nil)
         c.backgroundColor = .card
         c.selectionStyle = .none
         switch ip.section {
@@ -107,9 +108,16 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
             c.accessoryView = sw
         default:
             c.selectionStyle = .default
-            let title: String = (ip.row == 0) ? "Xuất file log (lịch sử, yêu thích, tiến trình)" : "Nhập file log"
-            c.textLabel?.text = title
+            let titles = ["Xuất file log (lịch sử, yêu thích, tiến trình)", "Nhập file log",
+                          "Thư mục sao lưu tự động", "Sao lưu ngay"]
+            c.textLabel?.text = titles[ip.row]
             c.textLabel?.textColor = .accent
+            c.detailTextLabel?.textColor = .gray
+            if ip.row == 2 {
+                c.detailTextLabel?.text = Backup.externalFolderName.map { "Đang dùng: " + $0 + " (bấm để đổi / quét lại)" } ?? "Chưa chọn (bấm để chọn và quét file log)"
+            } else if ip.row == 3 {
+                c.detailTextLabel?.text = "Ghi ngay ra Keychain, app Tệp và thư mục đã chọn"
+            }
         }
         return c
     }
@@ -142,7 +150,15 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
     override func tableView(_ tv: UITableView, didSelectRowAt ip: IndexPath) {
         tv.deselectRow(at: ip, animated: true)
         guard ip.section == 3 else { return }
-        if ip.row == 0 { exportLog(from: tv.cellForRow(at: ip)) } else { pickLog() }
+        switch ip.row {
+        case 0: exportLog(from: tv.cellForRow(at: ip))
+        case 1: pickLog()
+        case 2: pickFolder()
+        default:
+            Backup.saveAll { [weak self] in
+                self?.alert("Đã sao lưu", "Đã ghi file PhimLegacy-log.json vào Keychain, thư mục Phim Legacy trong app Tệp" + (Backup.externalFolderName != nil ? " và thư mục đã chọn." : "."))
+            }
+        }
     }
 
     private func alert(_ title: String, _ msg: String?) {
@@ -171,25 +187,52 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
         present(p, animated: true)
     }
 
+    private func pickFolder() {
+        pickingFolder = true
+        let p = UIDocumentPickerViewController(documentTypes: ["public.folder"], in: .open)
+        p.delegate = self
+        present(p, animated: true)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { pickingFolder = false }
+
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first else { return }
+        if pickingFolder {
+            pickingFolder = false
+            Backup.setExternalFolder(url)
+            tableView.reloadSections(IndexSet(integer: 3), with: .none)
+            if let found = Backup.newestLog(in: url) {
+                confirmImport(found.data, title: "Tìm thấy file log: " + found.name) { Backup.saveAll() }
+            } else {
+                Backup.saveAll { [weak self] in
+                    self?.alert("Chưa có file log trong thư mục này", "Đã bắt đầu sao lưu vào thư mục PhimLegacy-log bên trong thư mục bạn chọn.")
+                }
+            }
+            return
+        }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else { alert("Không đọc được file", nil); return }
-        let ac = UIAlertController(title: "Nhập file log",
+        confirmImport(data, title: "Nhập file log") { Backup.saveAll() }
+    }
+
+    private func confirmImport(_ data: Data, title: String, done: @escaping () -> Void) {
+        let ac = UIAlertController(title: title,
                                    message: "Gộp: giữ dữ liệu hiện có và thêm dữ liệu từ file.\nThay thế: xóa dữ liệu hiện có, dùng đúng dữ liệu trong file.",
                                    preferredStyle: .alert)
         func run(_ replace: Bool) {
             if let r = Library.importData(data, replace: replace) {
                 NotificationCenter.default.post(name: .settingsUpdated, object: nil)
                 self.alert("Đã nhập xong", "Yêu thích: \(r.fav) · Lịch sử: \(r.hist) · Tiến trình: \(r.prog) phim")
+                done()
             } else {
                 self.alert("File không hợp lệ", "Đây không phải file log do Phim Legacy xuất ra.")
             }
         }
         ac.addAction(UIAlertAction(title: "Gộp", style: .default) { _ in run(false) })
         ac.addAction(UIAlertAction(title: "Thay thế", style: .destructive) { _ in run(true) })
-        ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        ac.addAction(UIAlertAction(title: "Bỏ qua", style: .cancel) { _ in done() })
         present(ac, animated: true)
     }
 }
