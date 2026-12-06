@@ -33,6 +33,15 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         window?.backgroundColor = UIColor.bg
         window?.rootViewController = tabs
         window?.makeKeyAndVisible()
+        // iOS co the tat app khi o nen (thieu RAM): mo lai dung phim dang xem va phat tiep
+        if restoredFrom == nil, let slug = UserDefaults.standard.string(forKey: DetailViewController.watchingKey) {
+            DispatchQueue.main.async {
+                guard let nav = tabs.viewControllers?.first as? UINavigationController else { return }
+                let vc = DetailViewController(slug: slug)
+                vc.autoResume = true
+                nav.pushViewController(vc, animated: false)
+            }
+        }
         if let src = restoredFrom {
             DispatchQueue.main.async {
                 let ac = UIAlertController(title: "Đã khôi phục dữ liệu",
@@ -49,9 +58,17 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     func applicationDidEnterBackground(_ application: UIApplication) {
         var bg = UIBackgroundTaskIdentifier.invalid
         bg = application.beginBackgroundTask { application.endBackgroundTask(bg); bg = .invalid }
-        Backup.saveAll { application.endBackgroundTask(bg); bg = .invalid }
+        Backup.stopAutoSave()
+        Backup.saveAll(external: false) { application.endBackgroundTask(bg); bg = .invalid }
     }
-    func applicationWillTerminate(_ application: UIApplication) { Backup.saveAll() }
+    func applicationDidBecomeActive(_ application: UIApplication) {
+        Backup.startAutoSave()
+        Backup.saveAll()   // dang o foreground nen ghi ca thu muc ngoai an toan
+    }
+    func applicationWillTerminate(_ application: UIApplication) {
+        UserDefaults.standard.removeObject(forKey: DetailViewController.watchingKey)   // nguoi dung chu dong thoat
+        Backup.saveAll(external: false)
+    }
 
     private func wrap(_ vc: UIViewController, _ title: String) -> UINavigationController {
         vc.title = title

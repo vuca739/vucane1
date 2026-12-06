@@ -15,15 +15,29 @@ enum Backup {
     private static let bookmarkKey = "backupFolderBookmark"
 
     // MARK: Ghi
-    static func saveAll(then: (() -> Void)? = nil) {
+    /// external = false khi app dang o nen: ghi vao thu muc ngoai (iCloud/Tep) luc o nen co the bi treo va iOS giet app
+    static func saveAll(external: Bool = true, then: (() -> Void)? = nil) {
         guard Library.hasData, let data = Library.exportData() else { then?(); return }
         DispatchQueue.global(qos: .utility).async {
             saveKeychain(data)
             saveDocuments(data)
-            saveExternal(data)
+            if external { saveExternal(data) }
             DispatchQueue.main.async { then?() }
         }
     }
+
+    private static var timer: Timer?
+    private static var lastExternal: Data?
+    /// Khi app dang mo: moi 45 giay, neu du lieu doi thi ghi ra thu muc ngoai (an toan, khong phai luc o nen)
+    static func startAutoSave() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 45, repeats: true) { _ in
+            guard Library.hasData, let d = Library.exportData(), d != lastExternal else { return }
+            lastExternal = d
+            saveAll()
+        }
+    }
+    static func stopAutoSave() { timer?.invalidate(); timer = nil }
 
     // MARK: Keychain
     private static func keychainQuery() -> [String: Any] {

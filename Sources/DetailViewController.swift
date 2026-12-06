@@ -6,6 +6,9 @@ final class DetailViewController: UITableViewController {
     private var detail: FilmDetail?
     private var serverIndex = 0
     private let status = UILabel()
+    /// Slug phim dang xem (de mo lai neu iOS tat app khi o nen)
+    static let watchingKey = "nowWatching"
+    var autoResume = false
 
     init(slug: String) {
         self.slug = slug
@@ -48,6 +51,14 @@ final class DetailViewController: UITableViewController {
                 self.title = d.film.name
                 self.status.text = nil
                 self.tableView.reloadData()
+                if self.autoResume {
+                    self.autoResume = false
+                    if let pr = Library.progress(self.slug), pr.server < d.servers.count,
+                       let ep = d.servers[pr.server].episodes.first(where: { $0.name == pr.ep }) {
+                        self.serverIndex = pr.server
+                        self.play(ep)
+                    }
+                }
             } else {
                 self.status.text = err ?? "Lỗi tải dữ liệu"
             }
@@ -56,7 +67,10 @@ final class DetailViewController: UITableViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        if detail != nil { tableView.reloadData() }   // cap nhat "dang xem toi dau" sau khi quay lai tu player
+        if detail != nil {
+            UserDefaults.standard.removeObject(forKey: DetailViewController.watchingKey)   // da dong player
+            tableView.reloadData()
+        }   // cap nhat "dang xem toi dau" sau khi quay lai tu player
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
@@ -126,6 +140,7 @@ final class DetailViewController: UITableViewController {
     private func play(_ ep: Episode) {
         guard let d = detail else { return }
         Library.addHistory(d.film)
+        UserDefaults.standard.set(self.slug, forKey: DetailViewController.watchingKey)
         let list = episodes
         let i = list.firstIndex { $0.name == ep.name && $0.m3u8 == ep.m3u8 && $0.embed == ep.embed } ?? 0
         let server = serverIndex

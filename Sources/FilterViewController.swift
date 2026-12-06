@@ -24,22 +24,22 @@ struct FilterSelection {
 }
 
 enum FilterData {
-    static let formats = [FilterOption(name: "Phim lẻ", slug: "phim-le"), FilterOption(name: "Phim bộ", slug: "phim-bo"),
-                          FilterOption(name: "TV Shows", slug: "tv-shows")]
-    static let genres: [FilterOption] = [
-        ("Hành động", "hanh-dong"), ("Tình cảm", "tinh-cam"), ("Hài hước", "hai-huoc"),
-        ("Cổ trang", "co-trang"), ("Tâm lý", "tam-ly"), ("Hình sự", "hinh-su"),
-        ("Kinh dị", "kinh-di"), ("Viễn tưởng", "vien-tuong"), ("Phiêu lưu", "phieu-luu"),
-        ("Hoạt hình", "hoat-hinh"), ("Chiến tranh", "chien-tranh"), ("Bí ẩn", "bi-an")
-    ].map { FilterOption(name: $0.0, slug: $0.1) }
-    static let countries: [FilterOption] = [
-        ("Việt Nam", "viet-nam"), ("Hàn Quốc", "han-quoc"), ("Trung Quốc", "trung-quoc"),
-        ("Âu Mỹ", "au-my"), ("Nhật Bản", "nhat-ban"), ("Thái Lan", "thai-lan"),
-        ("Ấn Độ", "an-do"), ("Hồng Kông", "hong-kong"), ("Đài Loan", "dai-loan")
-    ].map { FilterOption(name: $0.0, slug: $0.1) }
-    static let years: [FilterOption] = (2010...2026).reversed().map { FilterOption(name: "\($0)", slug: "\($0)") }
-    static let languages = [FilterOption(name: "Vietsub", slug: "vietsub"), FilterOption(name: "Thuyết minh", slug: "thuyet-minh"),
-                            FilterOption(name: "Lồng tiếng", slug: "long-tieng")]
+    // slug = ma (id) cua trang phim.nguonc.com/danh-sach-phim (cats[1]=dinh dang, cats[6]=the loai, cats[25]=nam, cats[47]=quoc gia)
+    private static func opts(_ a: [(String, String)]) -> [FilterOption] { a.map { FilterOption(name: $0.0, slug: $0.1) } }
+    static let formats = opts([("Phim bộ", "3"), ("Phim lẻ", "4"), ("TV shows", "5")])
+    static let genres = opts([("Hành động", "7"), ("Phiêu lưu", "8"), ("Hoạt hình", "9"), ("Hài", "10"), ("Hình sự", "11"),
+        ("Tài liệu", "12"), ("Chính kịch", "13"), ("Gia đình", "14"), ("Giả tưởng", "15"), ("Lịch sử", "16"), ("Kinh dị", "17"),
+        ("Âm nhạc", "18"), ("Bí ẩn", "19"), ("Lãng mạn", "20"), ("Khoa học viễn tưởng", "21"), ("Gây cấn", "22"),
+        ("Chiến tranh", "23"), ("Miền Tây", "24"), ("Cổ Trang", "142"), ("Tâm Lý", "143"), ("Phim 18+", "144"), ("Tình Cảm", "155")])
+    static let countries = opts([("Việt Nam", "52"), ("Hàn Quốc", "72"), ("Trung Quốc", "50"), ("Nhật Bản", "73"), ("Mỹ", "48"),
+        ("Thái Lan", "74"), ("Anh", "49"), ("Hồng Kông", "71"), ("Đài Loan", "75"), ("Ấn Độ", "96"), ("Pháp", "69"), ("Đức", "66"),
+        ("Phi-líp-pin", "95"), ("Nga", "76"), ("Tây Ban Nha", "68"), ("Ca-na-đa", "60"), ("Úc", "55"), ("In-đô-nê-xi-a", "51"),
+        ("Quốc gia khác", "78")])
+    static let years = opts([("2026", "166"), ("2025", "164"), ("2024", "79"), ("2023", "46"), ("2022", "45"), ("2021", "44"),
+        ("2020", "43"), ("2019", "42"), ("2018", "41"), ("2017", "40"), ("2016", "39"), ("2015", "38"), ("2014", "37"),
+        ("2013", "36"), ("2012", "35"), ("2011", "34"), ("2010", "33"), ("2009", "32"), ("2008", "31"), ("2007", "30"),
+        ("2006", "29"), ("2005", "28"), ("2004", "27"), ("2003", "26")])
+    static let languages = opts([("Vietsub", "vietsub"), ("Thuyết minh", "thuyet-minh"), ("Lồng tiếng", "long-tieng")])
 }
 
 /// Man hinh chon nhieu dieu kien loc cung luc (tu khoa + dinh dang + the loai + quoc gia + nam + ngon ngu)
@@ -187,7 +187,69 @@ final class FilterSession {
 
     static func makeLoader(_ sel: FilterSelection) -> ListViewController.PageLoader {
         let s = FilterSession(sel)
-        return { _, done in s.load(done) }
+        return { page, done in
+            if s.siteQuery != nil { s.loadSite(page, done) } else { s.load(done) }
+        }
+    }
+
+    // Khong co tu khoa: dung thang trang loc cua web (server loc san, nhanh). Co tu khoa: dung API tim kiem + kiem tra chi tiet.
+    private var siteQuery: String?
+
+    private static var siteHost: String {
+        if let u = URL(string: Settings.apiBase), let sch = u.scheme, let h = u.host { return sch + "://" + h }
+        return "https://phim.nguonc.com"
+    }
+
+    func loadSite(_ page: Int, _ done: @escaping (PageResult?, String?) -> Void) {
+        guard let q = siteQuery, let url = URL(string: FilterSession.siteHost + "/danh-sach-phim?" + q + "&page=\(page)") else {
+            done(nil, "URL không hợp lệ"); return
+        }
+        var req = URLRequest(url: url)
+        req.setValue("Mozilla/5.0 (iPad; CPU OS 12_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148", forHTTPHeaderField: "User-Agent")
+        req.timeoutInterval = 25
+        URLSession.shared.dataTask(with: req) { data, resp, err in
+            var result: PageResult?
+            var msg: String?
+            if let err = err { msg = err.localizedDescription }
+            else if let http = resp as? HTTPURLResponse, http.statusCode != 200 { msg = "Lỗi HTTP \(http.statusCode)" }
+            else if let data = data, let html = String(data: data, encoding: .utf8) {
+                let items = FilterSession.parseList(html)
+                var total = page
+                if let re = try? NSRegularExpression(pattern: "[?&]page=(\\d+)", options: []) {
+                    let ns = html as NSString
+                    for m in re.matches(in: html, options: [], range: NSRange(location: 0, length: ns.length)) {
+                        if let n = Int(ns.substring(with: m.range(at: 1))), n > total { total = n }
+                    }
+                }
+                if items.isEmpty { total = page }
+                result = PageResult(items: items, current: page, total: total)
+            } else { msg = "Dữ liệu không hợp lệ" }
+            DispatchQueue.main.async { done(result, msg) }
+        }.resume()
+    }
+
+    static func parseList(_ html: String) -> [Film] {
+        func first(_ pattern: String, in s: String) -> String? {
+            guard let re = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
+            let ns = s as NSString
+            guard let m = re.firstMatch(in: s, options: [], range: NSRange(location: 0, length: ns.length)), m.numberOfRanges > 1 else { return nil }
+            return ns.substring(with: m.range(at: 1))
+        }
+        var out: [Film] = []
+        var seen = Set<String>()
+        let parts = html.components(separatedBy: "nc-movie-identity")
+        for seg in parts.dropFirst() {
+            guard let slug = first("href=\"[^\"]*/phim/([^\"/?#]+)\"", in: seg), !seen.contains(slug) else { continue }
+            seen.insert(slug)
+            let name = J.strip(first("<strong>([^<]*)</strong>", in: seg) ?? first("title=\"([^\"]*)\"", in: seg) ?? slug)
+            var thumb = first("<img src=\"([^\"]+)\"", in: seg)
+            if let t = thumb, t.hasPrefix("//") { thumb = "https:" + t }
+            var f = Film(slug: slug, name: name, thumb: thumb)
+            f.original = J.strip(first("nc-movie-original\">([^<]*)<", in: seg) ?? "")
+            f.current = J.strip(first("nc-film-status[^\"]*\" title=\"([^\"]*)\"", in: seg) ?? "")
+            out.append(f)
+        }
+        return out
     }
 
     static func norm(_ s: String) -> String {
@@ -202,7 +264,16 @@ final class FilterSession {
         var rest: [(Kind, FilterOption?)] = [(.plain, sel.format), (.plain, sel.genre), (.plain, sel.country),
                                             (.plain, sel.year), (.language, sel.language)]
         func take(_ i: Int) -> FilterOption? { let o = rest[i].1; rest[i].1 = nil; return o }
-        if !kw.isEmpty {
+        if kw.isEmpty {
+            var q: [String] = []
+            func add(_ k: String, _ o: FilterOption?) { if let o = o { q.append(k + "=" + o.slug) } }
+            add("cats%5B1%5D", sel.format); add("cats%5B6%5D", sel.genre)
+            add("cats%5B25%5D", sel.year); add("cats%5B47%5D", sel.country)
+            q.append("language=" + (sel.language?.slug ?? ""))
+            q.append("sort_field=new")
+            siteQuery = q.joined(separator: "&")
+            primary = { _ in "" }
+        } else if !kw.isEmpty {
             let enc = kw.addingPercentEncoding(withAllowedCharacters: cs) ?? kw
             primary = { p in "films/search?keyword=\(enc)&page=\(p)" }
         } else if let o = take(3) {
@@ -225,55 +296,71 @@ final class FilterSession {
         virtualPage += 1
         let vp = virtualPage
         var out: [Film] = []
-        var scanned = 0
+        var rounds = 0
         func finish() {
             done(PageResult(items: out, current: vp, total: self.exhausted ? vp : vp + 1), nil)
         }
-        func step() {
-            if out.count >= 12 || self.exhausted || (scanned >= 6 && !out.isEmpty) || scanned >= 25 { finish(); return }
-            let p = nextPage
-            API.shared.films(primary(p)) { [weak self] res, err in
-                guard let self = self else { return }
-                guard let res = res else {
-                    if out.isEmpty { self.virtualPage -= 1; done(nil, err) } else { finish() }
-                    return
-                }
-                self.nextPage = p + 1
-                scanned += 1
-                if p >= res.total || res.items.isEmpty { self.exhausted = true }
-                self.filter(res.items) { matched in
-                    out += matched
-                    step()
-                }
-            }
-        }
-        step()
-    }
-
-    // MARK: kiem tra thuoc tinh con lai
-    private func filter(_ items: [Film], _ done: @escaping ([Film]) -> Void) {
-        if secondary.isEmpty { done(items); return }
-        var idx = 0
-        var matched: [Film] = []
-        func next() {
-            if idx >= items.count { done(matched); return }
-            let chunk = Array(items[idx..<min(idx + 4, items.count)])
-            idx += chunk.count
+        func round() {
+            if self.exhausted || out.count >= 10 || rounds >= 10 || (rounds >= 4 && !out.isEmpty) { finish(); return }
+            rounds += 1
+            // lay 3 trang danh sach cung luc
+            let start = self.nextPage
+            self.nextPage += 3
+            var pages = [PageResult?](repeating: nil, count: 3)
+            var firstErr: String?
             let group = DispatchGroup()
-            var ok = [Bool](repeating: false, count: chunk.count)
-            for (i, f) in chunk.enumerated() {
+            for i in 0..<3 {
                 group.enter()
-                meta(f.slug) { m in
-                    if let m = m { ok[i] = self.matches(m) }
+                API.shared.films(self.primary(start + i)) { res, err in
+                    pages[i] = res
+                    if res == nil && firstErr == nil { firstErr = err }
                     group.leave()
                 }
             }
             group.notify(queue: .main) {
-                for (i, f) in chunk.enumerated() where ok[i] { matched.append(f) }
-                next()
+                var items: [Film] = []
+                for (i, p) in pages.enumerated() {
+                    guard let p = p else { continue }
+                    items += p.items
+                    if start + i >= p.total || p.items.isEmpty { self.exhausted = true }
+                }
+                if pages.allSatisfy({ $0 == nil }) {
+                    if out.isEmpty { self.nextPage = start; self.virtualPage -= 1; done(nil, firstErr) } else { finish() }
+                    return
+                }
+                self.filter(items) { matched in
+                    out += matched
+                    round()
+                }
             }
         }
-        next()
+        round()
+    }
+
+    // MARK: kiem tra thuoc tinh con lai (doc chi tiet song song)
+    private func filter(_ items: [Film], _ done: @escaping ([Film]) -> Void) {
+        if secondary.isEmpty { done(items); return }
+        var ok = [Bool](repeating: false, count: items.count)
+        let group = DispatchGroup()
+        let gate = DispatchSemaphore(value: 10)
+        DispatchQueue.global(qos: .userInitiated).async {
+            for (i, f) in items.enumerated() {
+                gate.wait()
+                group.enter()
+                DispatchQueue.main.async {
+                    self.meta(f.slug) { m in
+                        if let m = m { ok[i] = self.matches(m) }
+                        gate.signal()
+                        group.leave()
+                    }
+                }
+            }
+            group.notify(queue: .main) {
+                var matched: [Film] = []
+                for (i, f) in items.enumerated() where ok[i] { matched.append(f) }
+                done(matched)
+            }
+        }
     }
 
     private func matches(_ m: Meta) -> Bool {
