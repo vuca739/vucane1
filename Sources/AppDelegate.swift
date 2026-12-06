@@ -8,6 +8,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         try? AVAudioSession.sharedInstance().setCategory(.playback)
+        let prevState = UserDefaults.standard.string(forKey: "lifecycleState")   // active / background / terminated
+        UserDefaults.standard.set("active", forKey: "lifecycleState")
         let restoredFrom = Backup.restoreIfEmpty()   // cai lai app: tu nap lai tu ban sao luu
 
         let nb = UINavigationBar.appearance()
@@ -42,6 +44,17 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                 nav.pushViewController(vc, animated: false)
             }
         }
+        // Chan doan: lan truoc app ket thuc the nao?
+        if prevState == "background" || prevState == "active" {
+            let msg = prevState == "background"
+                ? "Lần trước app đang ở nền thì bị hệ thống iOS tắt (thường do thiếu RAM), nên lần này khởi động lại từ đầu."
+                : "Lần trước app đang mở thì bị tắt đột ngột (crash hoặc bị hệ thống tắt)."
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                let ac = UIAlertController(title: "Chẩn đoán", message: msg, preferredStyle: .alert)
+                ac.addAction(UIAlertAction(title: "OK", style: .default))
+                (tabs.presentedViewController ?? tabs).present(ac, animated: true)
+            }
+        }
         if let src = restoredFrom {
             DispatchQueue.main.async {
                 let ac = UIAlertController(title: "Đã khôi phục dữ liệu",
@@ -58,14 +71,17 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     func applicationDidEnterBackground(_ application: UIApplication) {
         var bg = UIBackgroundTaskIdentifier.invalid
         bg = application.beginBackgroundTask { application.endBackgroundTask(bg); bg = .invalid }
+        UserDefaults.standard.set("background", forKey: "lifecycleState")
         Backup.stopAutoSave()
         Backup.saveAll(external: false) { application.endBackgroundTask(bg); bg = .invalid }
     }
     func applicationDidBecomeActive(_ application: UIApplication) {
+        UserDefaults.standard.set("active", forKey: "lifecycleState")
         Backup.startAutoSave()
         Backup.saveAll()   // dang o foreground nen ghi ca thu muc ngoai an toan
     }
     func applicationWillTerminate(_ application: UIApplication) {
+        UserDefaults.standard.set("terminated", forKey: "lifecycleState")
         UserDefaults.standard.removeObject(forKey: DetailViewController.watchingKey)   // nguoi dung chu dong thoat
         Backup.saveAll(external: false)
     }
