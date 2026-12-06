@@ -22,7 +22,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
     ]
 
     override func numberOfSections(in tv: UITableView) -> Int { 4 }
-    override func tableView(_ tv: UITableView, numberOfRowsInSection s: Int) -> Int { s == 3 ? 4 : 1 }
+    override func tableView(_ tv: UITableView, numberOfRowsInSection s: Int) -> Int { s == 3 ? 5 : 1 }
     override func tableView(_ tv: UITableView, titleForHeaderInSection s: Int) -> String? { headers[s] }
     override func tableView(_ tv: UITableView, titleForFooterInSection s: Int) -> String? { footers[s] }
     override func tableView(_ tv: UITableView, willDisplayHeaderView view: UIView, forSection s: Int) {
@@ -109,7 +109,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
         default:
             c.selectionStyle = .default
             let titles = ["Xuất file log (lịch sử, yêu thích, tiến trình)", "Nhập file log",
-                          "Thư mục sao lưu tự động", "Sao lưu ngay"]
+                          "Thư mục sao lưu tự động", "Sao lưu ngay", "Tự động sao lưu khi rời app"]
             c.textLabel?.text = titles[ip.row]
             c.textLabel?.textColor = .accent
             c.detailTextLabel?.textColor = .gray
@@ -117,6 +117,15 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
                 c.detailTextLabel?.text = Backup.externalFolderName.map { "Đang dùng: " + $0 + " (bấm để đổi / quét lại)" } ?? "Chưa chọn (bấm, mở thư mục muốn dùng rồi bấm Lưu)"
             } else if ip.row == 3 {
                 c.detailTextLabel?.text = "Ghi ngay ra Keychain, app Tệp và thư mục đã chọn"
+            } else if ip.row == 4 {
+                c.selectionStyle = .none
+                c.textLabel?.textColor = .white
+                c.detailTextLabel?.text = "Tắt thử nếu app bị về Trang chủ khi quay lại"
+                let sw = UISwitch()
+                sw.isOn = Backup.autoEnabled
+                sw.onTintColor = .accent
+                sw.addTarget(self, action: #selector(autoBackupChanged(_:)), for: .valueChanged)
+                c.accessoryView = sw
             }
         }
         return c
@@ -142,6 +151,8 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
         NotificationCenter.default.post(name: .settingsUpdated, object: nil)
     }
 
+    @objc private func autoBackupChanged(_ sw: UISwitch) { Backup.autoEnabled = sw.isOn }
+
     @objc private func proxyChanged(_ sw: UISwitch) { Settings.imageProxy = sw.isOn }
 
     func textFieldShouldReturn(_ tf: UITextField) -> Bool { tf.resignFirstResponder(); return true }
@@ -154,6 +165,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
         case 0: exportLog(from: tv.cellForRow(at: ip))
         case 1: pickLog()
         case 2: pickFolder()
+        case 4: break
         default:
             Backup.saveAll { [weak self] in
                 self?.alert("Đã sao lưu", "Đã ghi file PhimLegacy-log.json vào Keychain, thư mục Phim Legacy trong app Tệp" + (Backup.externalFolderName != nil ? " và thư mục đã chọn." : "."))

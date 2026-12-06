@@ -69,21 +69,23 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     // Moi khi roi app (ve man hinh chinh, go app, thoat): ghi ban sao luu
     func applicationDidEnterBackground(_ application: UIApplication) {
+        UserDefaults.standard.set("background", forKey: "lifecycleState")
+        guard Backup.autoEnabled else { return }
         var bg = UIBackgroundTaskIdentifier.invalid
         bg = application.beginBackgroundTask { application.endBackgroundTask(bg); bg = .invalid }
-        UserDefaults.standard.set("background", forKey: "lifecycleState")
         Backup.stopAutoSave()
         Backup.saveAll(external: false) { application.endBackgroundTask(bg); bg = .invalid }
     }
     func applicationDidBecomeActive(_ application: UIApplication) {
         UserDefaults.standard.set("active", forKey: "lifecycleState")
+        guard Backup.autoEnabled else { return }
         Backup.startAutoSave()
         Backup.saveAll()   // dang o foreground nen ghi ca thu muc ngoai an toan
     }
     func applicationWillTerminate(_ application: UIApplication) {
         UserDefaults.standard.set("terminated", forKey: "lifecycleState")
         UserDefaults.standard.removeObject(forKey: DetailViewController.watchingKey)   // nguoi dung chu dong thoat
-        Backup.saveAll(external: false)
+        if Backup.autoEnabled { Backup.saveAll(external: false) }
     }
 
     private func wrap(_ vc: UIViewController, _ title: String) -> UINavigationController {

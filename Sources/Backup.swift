@@ -14,6 +14,12 @@ enum Backup {
     private static let service = "PhimLegacy-log"
     private static let bookmarkKey = "backupFolderBookmark"
 
+    /// Cong tac "tu dong sao luu" (mac dinh bat). Tat -> khong ghi gi khi roi app / dinh ky
+    static var autoEnabled: Bool {
+        get { (UserDefaults.standard.object(forKey: "autoBackup") as? Bool) ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "autoBackup") }
+    }
+
     // MARK: Ghi
     /// external = false khi app dang o nen: ghi vao thu muc ngoai (iCloud/Tep) luc o nen co the bi treo va iOS giet app
     static func saveAll(external: Bool = true, then: (() -> Void)? = nil) {
