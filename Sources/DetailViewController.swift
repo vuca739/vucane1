@@ -75,7 +75,8 @@ final class DetailViewController: UITableViewController {
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
-        coordinator.animate(alongsideTransition: nil) { _ in self.tableView.reloadData() }
+        guard isViewLoaded else { return }
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.tableView.reloadData() }
     }
 
     override func tableView(_ tv: UITableView, numberOfRowsInSection section: Int) -> Int { kinds.count }

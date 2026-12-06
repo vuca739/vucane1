@@ -67,7 +67,8 @@ final class ListViewController: UIViewController, UICollectionViewDataSource, UI
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
-        coordinator.animate(alongsideTransition: { _ in self.cv.collectionViewLayout.invalidateLayout() }, completion: nil)
+        guard isViewLoaded else { return }   // tab chua mo thi cv chua tao -> tranh crash
+        coordinator.animate(alongsideTransition: { [weak self] _ in self?.cv?.collectionViewLayout.invalidateLayout() }, completion: nil)
     }
 
     func setFilms(_ f: [Film]) {

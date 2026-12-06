@@ -98,7 +98,8 @@ final class TVViewController: UIViewController, UICollectionViewDataSource, UICo
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
-        coordinator.animate(alongsideTransition: { _ in self.cv.collectionViewLayout.invalidateLayout() }, completion: nil)
+        guard isViewLoaded else { return }   // tab chua mo thi cv chua tao -> tranh crash
+        coordinator.animate(alongsideTransition: { [weak self] _ in self?.cv?.collectionViewLayout.invalidateLayout() }, completion: nil)
     }
 
     @objc private func settingsChanged() { loadedURL = nil }
