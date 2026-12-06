@@ -22,8 +22,8 @@ enum Backup {
 
     // MARK: Ghi
     /// external = false khi app dang o nen: ghi vao thu muc ngoai (iCloud/Tep) luc o nen co the bi treo va iOS giet app
-    static func saveAll(external: Bool = true, then: (() -> Void)? = nil) {
-        guard Library.hasData, let data = Library.exportData() else { then?(); return }
+    static func saveAll(external: Bool = true, force: Bool = false, then: (() -> Void)? = nil) {
+        guard force || Library.hasData, let data = Library.exportData() else { then?(); return }
         DispatchQueue.global(qos: .utility).async {
             saveKeychain(data)
             saveDocuments(data)
