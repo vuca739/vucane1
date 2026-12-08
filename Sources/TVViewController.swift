@@ -50,6 +50,7 @@ final class ChannelHeader: UICollectionReusableView {
 
 /// Danh sach kenh TV dang luoi: man hinh rong tu chia 2-3 cot de do trong.
 final class TVViewController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+    private var baseSections: [(title: String, items: [Channel])] = []
     private var sections: [(title: String, items: [Channel])] = []
     private let status = UILabel()
     private var loadedURL: String?
@@ -93,13 +94,22 @@ final class TVViewController: UIViewController, UICollectionViewDataSource, UICo
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        if loadedURL != Settings.m3uURL { reload() }
+        if loadedURL != Settings.m3uURL { reload() } else { rebuild(); cv.reloadData() }   // cap nhat nhom VUA XEM
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
         guard isViewLoaded else { return }   // tab chua mo thi cv chua tao -> tranh crash
         coordinator.animate(alongsideTransition: { [weak self] _ in self?.cv?.collectionViewLayout.invalidateLayout() }, completion: nil)
+    }
+
+    /// Nhom "VUA XEM" (toi da 10 kenh) nam dau danh sach
+    private func rebuild() {
+        let r = TVRecent.load()
+        var s: [(title: String, items: [Channel])] = []
+        if !r.isEmpty { s.append((title: "VỪA XEM", items: r)) }
+        s.append(contentsOf: baseSections)
+        sections = s
     }
 
     @objc private func settingsChanged() { loadedURL = nil }
@@ -143,7 +153,7 @@ final class TVViewController: UIViewController, UICollectionViewDataSource, UICo
             guard let self = self else { return }
             self.countsPending = false
             var ok = 0, bad = 0, total = 0
-            for s in self.sections { for c in s.items {
+            for s in self.baseSections { for c in s.items {
                 total += 1
                 switch StreamChecker.shared.state(c.url) {
                 case .some(.ok): ok += 1
@@ -164,7 +174,8 @@ final class TVViewController: UIViewController, UICollectionViewDataSource, UICo
         let s = Settings.m3uURL.trimmingCharacters(in: .whitespacesAndNewlines)
         loadedURL = Settings.m3uURL
         guard !s.isEmpty, let url = URL(string: s) else {
-            sections = []
+            baseSections = []
+            rebuild()
             status.text = "Chưa có nguồn TV.\nVào Cài đặt và dán link M3U của bạn."
             cv.reloadData()
             cv.refreshControl?.endRefreshing()
@@ -183,7 +194,8 @@ final class TVViewController: UIViewController, UICollectionViewDataSource, UICo
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.cv.refreshControl?.endRefreshing()
-                self.sections = parsed
+                self.baseSections = parsed
+                self.rebuild()
                 self.status.text = parsed.isEmpty ? (err?.localizedDescription ?? "Không đọc được kênh nào từ link M3U") : nil
                 self.cv.reloadData()
                 self.scheduleCounts()
@@ -245,6 +257,20 @@ final class TVViewController: UIViewController, UICollectionViewDataSource, UICo
         StreamChecker.shared.enqueue(sections[ip.section].items[ip.item].url)
     }
     func collectionView(_ cv: UICollectionView, didSelectItemAt ip: IndexPath) {
-        playStream(sections[ip.section].items[ip.item].url, from: self)
+        let c = sections[ip.section].items[ip.item]
+        let flat = baseSections.flatMap { $0.items }
+        let recentCount = sections.count - baseSections.count   // 1 neu co nhom VUA XEM
+        var idx: Int?
+        if ip.section >= recentCount {
+            let bs = ip.section - recentCount
+            idx = baseSections[..<bs].reduce(0) { $0 + $1.items.count } + ip.item
+        } else {
+            idx = flat.firstIndex { $0.url == c.url }
+        }
+        if let i = idx, i < flat.count {
+            TVPlayer.shared.start(flat, index: i, from: self)
+        } else {
+            TVPlayer.shared.start([c], index: 0, from: self)
+        }
     }
 }
