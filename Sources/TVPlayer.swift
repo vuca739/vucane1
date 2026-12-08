@@ -1,5 +1,6 @@
 import UIKit
 import AVFoundation
+import AVKit
 
 /// Lich su kenh vua xem (toi da 10)
 enum TVRecent {
