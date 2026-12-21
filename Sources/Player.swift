@@ -344,10 +344,20 @@ enum AdBlock {
         } catch(e){}
         return false;
       }
+      function skipEnding(){
+        try {
+          var v = mainVideo();
+          if (v && isFinite(v.duration) && v.duration > 240) { v.currentTime = Math.max(0, v.duration - 0.8); try { v.play(); } catch(e){} return true; }
+          var jw = window.jwplayer && window.jwplayer();
+          if (jw && jw.getDuration && jw.seek) { var d = jw.getDuration(); if (isFinite(d) && d > 240) { jw.seek(Math.max(0, d - 0.8)); return true; } }
+        } catch(e){}
+        return false;
+      }
       var ostAutoDone = false;
       window.addEventListener('message', function(e){
         if (e.data === '__plplay') gesturePlay();
         if (e.data === '__plskip') skipOpening();
+        if (e.data === '__plskipending') skipEnding();
       });
 
       // Bang "khong tai duoc quang cao": an ngay khi vua xuat hien (truoc khi ve len man hinh) de khong bi nhay
@@ -415,7 +425,7 @@ enum AdBlock {
         }
         if (resumed || !(window.__resumeAt > 10)) {
           var now = Date.now();
-          if (v.currentTime > 1 && now - lastPos > 5000) { lastPos = now; postMsg('pos', Math.floor(v.currentTime) + ',' + Math.floor(v.duration)); }
+          if (v.currentTime > 0 && now - lastPos > 1000) { lastPos = now; postMsg('pos', Math.floor(v.currentTime) + ',' + Math.floor(v.duration)); }
         }
       }
       function endPoll(){
@@ -559,6 +569,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private let url: URL
     private var web: WKWebView!
     private var skipOSTButton: UIButton?
+    private var playbackTime: Double = 0
+    private var playbackDuration: Double = 0
 
     init(url: URL) {
         self.url = url
@@ -630,9 +642,32 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     // (WebKit chuyen tiep trang thai thao tac nguoi dung qua postMessage), script ben trong iframe se goi play().
     private static let relayJS = "(function(){var f=document.querySelectorAll('iframe');for(var i=0;i<f.length;i++){try{f[i].contentWindow.postMessage('__plplay','*');}catch(e){}}return f.length;})();"
     private static let skipRelayJS = "(function(){var f=document.querySelectorAll('iframe');for(var i=0;i<f.length;i++){try{f[i].contentWindow.postMessage('__plskip','*');}catch(e){}}return f.length;})();"
+    private static let skipEndingRelayJS = "(function(){var f=document.querySelectorAll('iframe');for(var i=0;i<f.length;i++){try{f[i].contentWindow.postMessage('__plskipending','*');}catch(e){}}return f.length;})();"
 
     @objc private func skipOSTTapped() {
-        web.evaluateJavaScript(WebViewController.skipRelayJS, completionHandler: nil)
+        if playbackDuration > 240 && playbackTime >= playbackDuration - 120 {
+            web.evaluateJavaScript(WebViewController.skipEndingRelayJS, completionHandler: nil)
+        } else {
+            web.evaluateJavaScript(WebViewController.skipRelayJS, completionHandler: nil)
+        }
+    }
+
+    private func updateSkipButtonVisibility() {
+        guard let button = skipOSTButton else { return }
+        guard playbackDuration > 240, playbackTime.isFinite, playbackDuration.isFinite else {
+            button.isHidden = false
+            button.setTitle("Bỏ qua OST  ⏭", for: .normal)
+            return
+        }
+        if playbackTime < 10 {
+            button.isHidden = false
+            button.setTitle("Bỏ qua OST  ⏭", for: .normal)
+        } else if playbackTime >= playbackDuration - 120 {
+            button.isHidden = false
+            button.setTitle("Bỏ qua Ending  ⏭", for: .normal)
+        } else {
+            button.isHidden = true
+        }
     }
 
     private func autoPlayTick() {
@@ -664,7 +699,12 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         guard let s = m.body as? String else { return }
         if m.name == "pos" {
             let parts = s.split(separator: ",")
-            if parts.count == 2, let cur = Double(parts[0]), let dur = Double(parts[1]) { onPosition?(cur, dur) }
+            if parts.count == 2, let cur = Double(parts[0]), let dur = Double(parts[1]) {
+                playbackTime = cur
+                playbackDuration = dur
+                onPosition?(cur, dur)
+                updateSkipButtonVisibility()
+            }
         } else if m.name == "played" {
             apTimer?.invalidate(); apTimer = nil
         } else if m.name == "ended" {
