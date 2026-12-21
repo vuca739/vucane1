@@ -13,16 +13,17 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
         tableView.keyboardDismissMode = .onDrag
     }
 
-    private let headers = ["Nguồn phim (API)", "Truyền hình (link M3U)", "Hình ảnh", "Dữ liệu cá nhân"]
+    private let headers = ["Nguồn phim (API)", "Truyền hình (link M3U)", "Hình ảnh", "Dữ liệu cá nhân", "Bỏ qua OST (Opening)"]
     private let footers = [
         "Địa chỉ gốc của API, mặc định \(Settings.defaultAPI). Bấm Sửa để đổi, bấm Cập nhật để lưu và áp dụng.",
         "Mặc định: \(Settings.defaultM3U). Bấm Sửa để đổi link khác, bấm Cập nhật để lưu và tải lại danh sách.",
         "Mặc định tắt vì nguồn trả ảnh PNG. iOS 12 không đọc được WebP, nếu poster không hiện thì bật mục này để đổi ảnh sang JPG qua dịch vụ wsrv.nl.",
-        "App tự sao lưu mỗi khi bạn thoát ra màn hình chính: vào Keychain, vào thư mục PhimLegacy-log trong app Tệp (Trên iPad/iPhone > Phim Legacy), và vào thư mục bạn chọn ở đây. iOS không cho app chạy lệnh khi gỡ cài đặt hay tự quét bộ nhớ, nên hãy chọn 1 thư mục (ví dụ tạo thư mục PhimLegacy-log trong Tệp): sau khi cài lại, chọn lại đúng thư mục đó là app tự quét và nạp log."
+        "App tự sao lưu mỗi khi bạn thoát ra màn hình chính: vào Keychain, vào thư mục PhimLegacy-log trong app Tệp (Trên iPad/iPhone > Phim Legacy), và vào thư mục bạn chọn ở đây. iOS không cho app chạy lệnh khi gỡ cài đặt hay tự quét bộ nhớ, nên hãy chọn 1 thư mục (ví dụ tạo thư mục PhimLegacy-log trong Tệp): sau khi cài lại, chọn lại đúng thư mục đó là app tự quét và nạp log.",
+        "Bật tự động để app tua qua đoạn mở đầu ngay khi phát bằng AVPlayer. Thời lượng mặc định 90 giây; có thể đổi theo độ dài Opening của phim. Nút Bỏ qua OST vẫn xuất hiện khi phát để tua thủ công."
     ]
 
-    override func numberOfSections(in tv: UITableView) -> Int { 4 }
-    override func tableView(_ tv: UITableView, numberOfRowsInSection s: Int) -> Int { s == 3 ? 5 : 1 }
+    override func numberOfSections(in tv: UITableView) -> Int { 5 }
+    override func tableView(_ tv: UITableView, numberOfRowsInSection s: Int) -> Int { s == 3 ? 5 : (s == 4 ? 2 : 1) }
     override func tableView(_ tv: UITableView, titleForHeaderInSection s: Int) -> String? { headers[s] }
     override func tableView(_ tv: UITableView, titleForFooterInSection s: Int) -> String? { footers[s] }
     override func tableView(_ tv: UITableView, willDisplayHeaderView view: UIView, forSection s: Int) {
@@ -55,7 +56,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
     }
 
     override func tableView(_ tv: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
-        let c = UITableViewCell(style: ip.section == 3 ? .subtitle : .default, reuseIdentifier: nil)
+        let c = UITableViewCell(style: ip.section >= 3 ? .subtitle : .default, reuseIdentifier: nil)
         c.backgroundColor = .card
         c.selectionStyle = .none
         switch ip.section {
@@ -106,7 +107,7 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
             sw.onTintColor = .accent
             sw.addTarget(self, action: #selector(proxyChanged(_:)), for: .valueChanged)
             c.accessoryView = sw
-        default:
+        case 3:
             c.selectionStyle = .default
             let titles = ["Xuất file log (lịch sử, yêu thích, tiến trình)", "Nhập file log",
                           "Thư mục sao lưu tự động", "Sao lưu ngay", "Tự động sao lưu"]
@@ -125,6 +126,23 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
                 sw.onTintColor = .accent
                 sw.addTarget(self, action: #selector(autoBackupChanged(_:)), for: .valueChanged)
                 c.accessoryView = sw
+            }
+        case 4:
+            c.selectionStyle = ip.row == 0 ? .none : .default
+            c.textLabel?.textColor = .white
+            c.detailTextLabel?.textColor = .gray
+            if ip.row == 0 {
+                c.textLabel?.text = "Tự động bỏ qua OST"
+                c.detailTextLabel?.text = "Tua qua Opening ngay khi bắt đầu phát"
+                let sw = UISwitch()
+                sw.isOn = Settings.autoSkipOST
+                sw.onTintColor = .accent
+                sw.addTarget(self, action: #selector(autoSkipOSTChanged(_:)), for: .valueChanged)
+                c.accessoryView = sw
+            } else {
+                c.textLabel?.text = "Thời lượng OST"
+                c.detailTextLabel?.text = "\(Int(Settings.ostDuration)) giây · Bấm để thay đổi"
+                c.accessoryType = .disclosureIndicator
             }
         }
         return c
@@ -152,6 +170,26 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
 
     @objc private func autoBackupChanged(_ sw: UISwitch) { Backup.autoEnabled = sw.isOn }
 
+    @objc private func autoSkipOSTChanged(_ sw: UISwitch) {
+        Settings.autoSkipOST = sw.isOn
+    }
+
+    private func chooseOSTDuration() {
+        let ac = UIAlertController(title: "Thời lượng OST", message: "Chọn mốc kết thúc Opening để tua đến.", preferredStyle: .actionSheet)
+        for seconds in [45, 60, 75, 90, 105, 120, 150, 180, 240, 300] {
+            ac.addAction(UIAlertAction(title: "\(seconds) giây", style: .default) { _ in
+                Settings.ostDuration = Double(seconds)
+                self.tableView.reloadRows(at: [IndexPath(row: 1, section: 4)], with: .none)
+            })
+        }
+        ac.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        if let pop = ac.popoverPresentationController {
+            pop.sourceView = tableView
+            pop.sourceRect = tableView.rectForRow(at: IndexPath(row: 1, section: 4))
+        }
+        present(ac, animated: true)
+    }
+
     @objc private func proxyChanged(_ sw: UISwitch) { Settings.imageProxy = sw.isOn }
 
     func textFieldShouldReturn(_ tf: UITextField) -> Bool { tf.resignFirstResponder(); return true }
@@ -159,6 +197,10 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
     // MARK: Xuat / nhap log
     override func tableView(_ tv: UITableView, didSelectRowAt ip: IndexPath) {
         tv.deselectRow(at: ip, animated: true)
+        if ip.section == 4 {
+            if ip.row == 1 { chooseOSTDuration() }
+            return
+        }
         guard ip.section == 3 else { return }
         switch ip.row {
         case 0: exportLog(from: tv.cellForRow(at: ip))
