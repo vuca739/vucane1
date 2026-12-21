@@ -25,6 +25,8 @@ final class EpisodePlayer: NSObject {
     private weak var host: UIViewController?
     private weak var avc: AVPlayerViewController?
     private var nextBtn: UIButton?
+    private var skipOSTBtn: UIButton?
+    private var skipOSTWasUsed = false
     private var endObs: NSObjectProtocol?
     private var token = 0
     private var onPlay: ((Episode) -> Void)?
@@ -102,8 +104,10 @@ final class EpisodePlayer: NSObject {
             self?.next()
         }
         let epNow = episodes[index]
-        if pendingResume > 0 {
-            item.seek(to: CMTime(seconds: pendingResume, preferredTimescale: 600), completionHandler: nil)
+        skipOSTWasUsed = Settings.autoSkipOST || pendingResume >= Settings.ostDuration
+        let startAt = Settings.autoSkipOST ? max(pendingResume, Settings.ostDuration) : pendingResume
+        if startAt > 0 {
+            item.seek(to: CMTime(seconds: startAt, preferredTimescale: 600), completionHandler: nil)
         }
         if let a = avc, a.presentingViewController != nil {
             a.player?.replaceCurrentItem(with: item)
@@ -127,11 +131,12 @@ final class EpisodePlayer: NSObject {
         if let o = timeObs, let old = timeObsPlayer { old.removeTimeObserver(o) }
         timeObs = nil
         timeObsPlayer = pl
-        timeObs = pl.addPeriodicTimeObserver(forInterval: CMTime(seconds: 5, preferredTimescale: 600), queue: .main) { [weak self, weak pl] t in
+        timeObs = pl.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 600), queue: .main) { [weak self, weak pl] t in
             guard let self = self, let pl = pl else { return }
             let cur = t.seconds
             let dur = pl.currentItem?.duration.seconds ?? 0
             if cur > 1, dur.isFinite, dur > 0 { self.onPosition?(ep, cur, dur) }
+            self.updateSkipOSTButton(currentTime: cur)
         }
     }
 
@@ -150,6 +155,37 @@ final class EpisodePlayer: NSObject {
             b.bottomAnchor.constraint(equalTo: a.view.safeAreaLayoutGuide.bottomAnchor, constant: -90)
         ])
         nextBtn = b
+
+        let skip = UIButton(type: .system)
+        skip.setTitle("Bỏ qua OST  ⏭", for: .normal)
+        skip.setTitleColor(.white, for: .normal)
+        skip.titleLabel?.font = UIFont.boldSystemFont(ofSize: 15)
+        skip.backgroundColor = UIColor(white: 0, alpha: 0.68)
+        skip.layer.cornerRadius = 8
+        skip.contentEdgeInsets = UIEdgeInsets(top: 8, left: 14, bottom: 8, right: 14)
+        skip.addTarget(self, action: #selector(skipOSTTapped), for: .touchUpInside)
+        skip.translatesAutoresizingMaskIntoConstraints = false
+        a.view.addSubview(skip)
+        NSLayoutConstraint.activate([
+            skip.trailingAnchor.constraint(equalTo: a.view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            skip.bottomAnchor.constraint(equalTo: a.view.safeAreaLayoutGuide.bottomAnchor, constant: -145)
+        ])
+        skipOSTBtn = skip
+        updateSkipOSTButton(currentTime: a.player?.currentTime().seconds ?? 0)
+    }
+
+    @objc private func skipOSTTapped() {
+        guard let pl = avc?.player else { return }
+        let target = Settings.ostDuration
+        guard target.isFinite, target > pl.currentTime().seconds else { return }
+        skipOSTWasUsed = true
+        pl.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+        skipOSTBtn?.isHidden = true
+    }
+
+    private func updateSkipOSTButton(currentTime: Double) {
+        guard let button = skipOSTBtn else { return }
+        button.isHidden = skipOSTWasUsed || !currentTime.isFinite || currentTime >= Settings.ostDuration || currentTime >= 300
     }
 
     private func updateButton() {
