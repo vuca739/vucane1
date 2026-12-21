@@ -45,6 +45,18 @@ enum Settings {
         get { (d.object(forKey: "imgProxy") as? Bool) ?? false }
         set { d.set(newValue, forKey: "imgProxy") }
     }
+    // Bo qua nhac mo dau (OST/Opening) cho luong AVPlayer.
+    static var autoSkipOST: Bool {
+        get { (d.object(forKey: "autoSkipOST") as? Bool) ?? false }
+        set { d.set(newValue, forKey: "autoSkipOST") }
+    }
+    static var ostDuration: Double {
+        get {
+            let value = d.object(forKey: "ostDuration") as? Double ?? 90
+            return min(300, max(15, value))
+        }
+        set { d.set(min(300, max(15, newValue)), forKey: "ostDuration") }
+    }
 }
 
 // MARK: - JSON helpers
