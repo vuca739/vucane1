@@ -26,6 +26,7 @@ final class EpisodePlayer: NSObject {
     private weak var avc: AVPlayerViewController?
     private var nextBtn: UIButton?
     private var skipOSTBtn: UIButton?
+    private var skipOSTWasUsed = false
     private var endObs: NSObjectProtocol?
     private var token = 0
     private var onPlay: ((Episode) -> Void)?
@@ -103,7 +104,8 @@ final class EpisodePlayer: NSObject {
             self?.next()
         }
         let epNow = episodes[index]
-        let startAt = pendingResume > 0 ? pendingResume : (Settings.autoSkipOST ? Settings.ostDuration : 0)
+        skipOSTWasUsed = Settings.autoSkipOST || pendingResume >= Settings.ostDuration
+        let startAt = Settings.autoSkipOST ? max(pendingResume, Settings.ostDuration) : pendingResume
         if startAt > 0 {
             item.seek(to: CMTime(seconds: startAt, preferredTimescale: 600), completionHandler: nil)
         }
@@ -176,13 +178,14 @@ final class EpisodePlayer: NSObject {
         guard let pl = avc?.player else { return }
         let target = Settings.ostDuration
         guard target.isFinite, target > pl.currentTime().seconds else { return }
+        skipOSTWasUsed = true
         pl.seek(to: CMTime(seconds: target, preferredTimescale: 600))
         skipOSTBtn?.isHidden = true
     }
 
     private func updateSkipOSTButton(currentTime: Double) {
         guard let button = skipOSTBtn else { return }
-        button.isHidden = !currentTime.isFinite || currentTime >= Settings.ostDuration || currentTime >= 300
+        button.isHidden = skipOSTWasUsed || !currentTime.isFinite || currentTime >= Settings.ostDuration || currentTime >= 300
     }
 
     private func updateButton() {
