@@ -329,7 +329,26 @@ enum AdBlock {
           if (v && v.paused) { var pr = v.play(); if (pr && pr.catch) pr.catch(function(e){ window.__perr = 'gp:' + (e && e.name); }); }
         } catch(e){}
       }
-      window.addEventListener('message', function(e){ if (e.data === '__plplay') gesturePlay(); });
+      function skipOpening(){
+        try {
+          var v = mainVideo(), target = Number(window.__ostDuration || 90);
+          if (!isFinite(target) || target < 15 || target > 300) target = 90;
+          if (v && isFinite(v.duration) && v.duration > 240 && v.currentTime < target && target < v.duration - 5) {
+            v.currentTime = target; try { v.play(); } catch(e){} return true;
+          }
+          var jw = window.jwplayer && window.jwplayer();
+          if (jw && jw.getDuration && jw.getPosition && jw.seek) {
+            var dur = jw.getDuration(), cur = jw.getPosition();
+            if (isFinite(dur) && dur > 240 && cur < target && target < dur - 5) { jw.seek(target); return true; }
+          }
+        } catch(e){}
+        return false;
+      }
+      var ostAutoDone = false;
+      window.addEventListener('message', function(e){
+        if (e.data === '__plplay') gesturePlay();
+        if (e.data === '__plskip') skipOpening();
+      });
 
       // Bang "khong tai duoc quang cao": an ngay khi vua xuat hien (truoc khi ve len man hinh) de khong bi nhay
       function hideGuard(){
@@ -447,6 +466,23 @@ enum AdBlock {
         jwTick(inAd);
         endPoll();
         resumeAndReport();
+        if (window.__ostAutoSkip && !ostAutoDone) {
+          var ov = mainVideo(), od = Number(window.__ostDuration || 90);
+          if (ov && isFinite(ov.duration) && ov.duration > 240 && ov.currentTime > 0.5) {
+            if (ov.currentTime < od && od < ov.duration - 5) { try { ov.currentTime = od; ostAutoDone = true; } catch(e){} }
+            else if (ov.currentTime >= od) ostAutoDone = true;
+          }
+          try {
+            var oj = window.jwplayer && window.jwplayer();
+            if (!ostAutoDone && oj && oj.getDuration && oj.getPosition && oj.seek) {
+              var jd = oj.getDuration(), jp = oj.getPosition();
+              if (isFinite(jd) && jd > 240 && jp > 0.5) {
+                if (jp < od && od < jd - 5) { oj.seek(od); ostAutoDone = true; }
+                else if (jp >= od) ostAutoDone = true;
+              }
+            }
+          } catch(e){}
+        }
         var els = body.querySelectorAll('button,a,div,span');
         for (var i = 0; i < els.length; i++) {
           var el = els[i];
@@ -522,6 +558,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var gpLast = ""
     private let url: URL
     private var web: WKWebView!
+    private var skipOSTButton: UIButton?
 
     init(url: URL) {
         self.url = url
@@ -538,6 +575,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         ucc.add(self, name: "played")
         ucc.add(self, name: "pos")
         ucc.addUserScript(WKUserScript(source: "window.__resumeAt = \(resumeAt);", injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        ucc.addUserScript(WKUserScript(source: "window.__ostAutoSkip = \(Settings.autoSkipOST ? "true" : "false"); window.__ostDuration = \(Int(Settings.ostDuration));", injectionTime: .atDocumentStart, forMainFrameOnly: false))
         ucc.addUserScript(WKUserScript(source: AdBlock.js, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
@@ -550,6 +588,21 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         web.navigationDelegate = self
         web.uiDelegate = self
         view.addSubview(web)
+        let skip = UIButton(type: .system)
+        skip.setTitle("Bỏ qua OST  ⏭", for: .normal)
+        skip.setTitleColor(.white, for: .normal)
+        skip.titleLabel?.font = .boldSystemFont(ofSize: 15)
+        skip.backgroundColor = UIColor(white: 0, alpha: 0.72)
+        skip.layer.cornerRadius = 9
+        skip.contentEdgeInsets = UIEdgeInsets(top: 9, left: 14, bottom: 9, right: 14)
+        skip.addTarget(self, action: #selector(skipOSTTapped), for: .touchUpInside)
+        skip.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(skip)
+        NSLayoutConstraint.activate([
+            skip.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -14),
+            skip.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -22)
+        ])
+        skipOSTButton = skip
         navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(close))
         var right = [UIBarButtonItem(title: "Hosts", style: .plain, target: self, action: #selector(showHosts))]
         if onNext != nil {
@@ -576,6 +629,11 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     // evaluateJavaScript cua iOS duoc tinh la "thao tac nguoi dung"; ta gui lenh phat sang iframe bang postMessage
     // (WebKit chuyen tiep trang thai thao tac nguoi dung qua postMessage), script ben trong iframe se goi play().
     private static let relayJS = "(function(){var f=document.querySelectorAll('iframe');for(var i=0;i<f.length;i++){try{f[i].contentWindow.postMessage('__plplay','*');}catch(e){}}return f.length;})();"
+    private static let skipRelayJS = "(function(){var f=document.querySelectorAll('iframe');for(var i=0;i<f.length;i++){try{f[i].contentWindow.postMessage('__plskip','*');}catch(e){}}return f.length;})();"
+
+    @objc private func skipOSTTapped() {
+        web.evaluateJavaScript(WebViewController.skipRelayJS, completionHandler: nil)
+    }
 
     private func autoPlayTick() {
         apTicks += 1
