@@ -144,6 +144,8 @@ final class SettingsViewController: UITableViewController, UITextFieldDelegate, 
                 c.detailTextLabel?.text = "\(Int(Settings.ostDuration)) giây · Bấm để thay đổi"
                 c.accessoryType = .disclosureIndicator
             }
+        default:
+            break
         }
         return c
     }
